@@ -324,7 +324,11 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
       if (nodes.some(n => isReadyPrompt(n) && mentionsIdCard(n))) botText = READY_ID_TEXT
       else if (isIdReady() && nodes.some(n => n.type === 'question_capture' && n.input?.capture_type === 'id')) botText = ''
       if (botText) setCurrentBotText(botText)
-      else { setWaiting(null); setTypewriterDone(true) }
+      else if (nodes.some(n => (n.type === 'question_text' || n.type === 'question_options') && !n.messages?.length)) {
+        // Webhook wait node — show spinner, block input (polling effect handles advancing)
+        setWaiting({ title: 'One moment…' })
+        setTypewriterDone(false)
+      } else { setWaiting(null); setTypewriterDone(true) }
       if (nodes.some(n => n.type === 'end')) setPendingFinal(true)
     }
     // Face check finished: let the ring complete and the last tick show, then move on
