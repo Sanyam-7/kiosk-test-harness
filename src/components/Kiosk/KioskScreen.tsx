@@ -206,6 +206,7 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
   const countdownInterval   = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const endResetTimer       = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const countdownRef        = useRef(0)
+  const autoSkippedRef      = useRef<string | null>(null)
 
   // ── Idle timer ───────────────────────────────────────────────────────────
   const clearCountdown = useCallback(() => {
@@ -272,6 +273,20 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
       clearCountdown()
     }
   }, [screen, resetIdleTimer, clearCountdown])
+
+  // ── Auto-skip nodes with no message (e.g. webhook wait nodes) ──────────
+  useEffect(() => {
+    if (submitting) return
+    const botText = nodes.flatMap(n => n.messages.map(m => m.text)).filter(Boolean).join(' ')
+    if (botText) return
+    const active = nodes.slice().reverse()
+      .find(n => n.type === 'question_text' || n.type === 'question_options')
+    if (!active || autoSkippedRef.current === active.node_id) return
+    autoSkippedRef.current = active.node_id
+    const key = crypto.randomUUID()
+    idempotencyKey.current = key
+    sendAnswer({ type: 'text', value: '' }, key)
+  }, [nodes, sendAnswer, submitting])
 
   // ── Unlock audio on first user gesture (iOS/iPad autoplay policy) ───────
   useEffect(() => {
