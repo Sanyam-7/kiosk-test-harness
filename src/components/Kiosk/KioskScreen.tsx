@@ -274,19 +274,36 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     }
   }, [screen, resetIdleTimer, clearCountdown])
 
-  // ── Auto-skip nodes with no message (e.g. webhook wait nodes) ──────────
+  // ── Poll session when node has no message (e.g. webhook wait node) ──────
+  // Don't send an answer — the backend is waiting for an external webhook.
+  // Poll getSession every 3 s; when session advances, pick up the new nodes.
   useEffect(() => {
-    if (submitting) return
     const botText = nodes.flatMap(n => n.messages.map(m => m.text)).filter(Boolean).join(' ')
     if (botText) return
-    const active = nodes.slice().reverse()
+    const waitNode = nodes.slice().reverse()
       .find(n => n.type === 'question_text' || n.type === 'question_options')
-    if (!active || autoSkippedRef.current === active.node_id) return
-    autoSkippedRef.current = active.node_id
-    const key = crypto.randomUUID()
-    idempotencyKey.current = key
-    sendAnswer({ type: 'text', value: '' }, key)
-  }, [nodes, sendAnswer, submitting])
+    if (!waitNode) return
+    const sess = storage.getSession()
+    if (!sess) return
+    setWaiting({ title: 'One moment…' })
+    let stopped = false
+    const t = setInterval(async () => {
+      try {
+        const env = await api.getSession(sess.session_id, sess.api_key)
+        if (stopped) return
+        const nextInput = env.nodes.slice().reverse()
+          .find(n => ['question_text', 'question_options', 'question_capture'].includes(n.type))
+        if (env.is_final || (nextInput && nextInput.node_id !== waitNode.node_id)) {
+          stopped = true
+          clearInterval(t)
+          nodesGenRef.current++
+          setNodes(env.nodes)
+          if (env.is_final) setPendingFinal(true)
+        }
+      } catch { /* retry next tick */ }
+    }, 3000)
+    return () => { stopped = true; clearInterval(t) }
+  }, [nodes])
 
   // ── Unlock audio on first user gesture (iOS/iPad autoplay policy) ───────
   useEffect(() => {
