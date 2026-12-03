@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { ENV_CONFIGS, getActiveEnv, type EnvKey } from './config'
 import { setLogCallback } from './api'
 import type { RequestLog } from './types'
-import AdminPanel from './components/Admin/AdminPanel'
 import KioskScreen from './components/Kiosk/KioskScreen'
 import './App.css'
+
+// The Admin tab is only for staff: load it when it's opened, not with the kiosk
+const AdminPanel = lazy(() => import('./components/Admin/AdminPanel'))
 
 export default function App() {
   const [tab, setTab] = useState<'kiosk' | 'admin'>('kiosk')
@@ -12,6 +14,16 @@ export default function App() {
   const [activeEnv, setActiveEnv] = useState<EnvKey>(getActiveEnv())
 
   setLogCallback(log => setLogs(prev => [log, ...prev].slice(0, 200)))
+
+  // Brand colour theme for the kiosk (staff can switch it here to compare)
+  const [theme, setTheme] = useState(() => {
+    const t = localStorage.getItem('kiosk_theme')
+    return t && ['ocean', 'mint', 'lavender'].includes(t) ? t : 'ocean'
+  })
+  useEffect(() => {
+    document.documentElement.dataset.kioskTheme = theme
+    localStorage.setItem('kiosk_theme', theme)
+  }, [theme])
 
   function handleEnvChange(env: EnvKey) {
     localStorage.setItem('harness_env', env)
@@ -36,6 +48,17 @@ export default function App() {
               <option key={key} value={key}>{ENV_CONFIGS[key].label}</option>
             ))}
           </select>
+          <select
+            className="env-selector"
+            value={theme}
+            onChange={e => setTheme(e.target.value)}
+            aria-label="Kiosk colour theme"
+            title="Kiosk colour theme"
+          >
+            <option value="ocean">Theme: Ocean</option>
+            <option value="mint">Theme: Mint</option>
+            <option value="lavender">Theme: Lavender</option>
+          </select>
         </div>
         <nav>
           <button className={tab === 'kiosk' ? 'active' : ''} onClick={() => setTab('kiosk')}>
@@ -48,7 +71,7 @@ export default function App() {
       </header>
       <main>
         {tab === 'kiosk' && <KioskScreen logs={logs} />}
-        {tab === 'admin' && <AdminPanel />}
+        {tab === 'admin' && <Suspense fallback={null}><AdminPanel /></Suspense>}
       </main>
     </div>
   )

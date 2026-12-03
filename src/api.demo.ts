@@ -39,10 +39,22 @@ const STEPS: SessionNode[][] = [
     messages: [{ text: 'Please look at the camera so I can find your record.' }],
     input: { capture_type: 'face', consent_text: null, instructions: null, max_attempts: 3 },
   }],
+  // Same wording as the live US flow when the face is not recognised
+  [{
+    schema_version: 1, node_id: 'q_phone', type: 'question_text', is_final: false,
+    messages: [{ text: "I couldn't find your record. Please enter your mobile number." }],
+    input: { inbound_type: 'text' },
+  }],
   [{
     schema_version: 1, node_id: 'q_otp', type: 'question_text', is_final: false,
     messages: [{ text: 'I need to confirm it is you. Please enter the last 4 digits of your phone number.' }],
     input: { inbound_type: 'otp' },
+  }],
+  // Same wording as the live US flow after the code is accepted
+  [{
+    schema_version: 1, node_id: 'q_ready', type: 'question_text', is_final: false,
+    messages: [{ text: 'Thank you, your number is verified. Say ready when your ID card is in hand.' }],
+    input: { inbound_type: 'text' },
   }],
   [{
     schema_version: 1, node_id: 'q_id', type: 'question_capture', is_final: false,
@@ -70,7 +82,7 @@ const STEPS: SessionNode[][] = [
   }],
   [{
     schema_version: 1, node_id: 'end', type: 'end', is_final: true,
-    messages: [{ text: 'You are all set. Your token number is A-24. Please wait near Counter 3.' }],
+    messages: [{ text: "You're registered successfully." }],
     input: null,
   }],
 ]

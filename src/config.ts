@@ -20,7 +20,8 @@ export function getActiveEnv(): EnvKey {
 
 export function getActiveApiBase(): string {
   const env = getActiveEnv()
-  return import.meta.env.PROD ? `/proxy/${env}` : ENV_CONFIGS[env].apiBase
+  // Same-origin proxy in both dev (vite.config.ts) and prod (vercel.json), so browsers don't block it with CORS
+  return `/proxy/${env}`
 }
 
 // Legacy exports for existing code that imports these directly

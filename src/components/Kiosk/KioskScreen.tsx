@@ -1,45 +1,136 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 
-// ── Kokoro TTS singleton (browser-local, no API calls) ───────────────────────
-type KokoroTts = { generate: (text: string, opts: { voice: string }) => Promise<{ toBlob: () => Blob }> }
-let _kokoroTts: KokoroTts | null = null
-let _kokoroPromise: Promise<KokoroTts | null> | null = null
+// ── Kokoro voice (browser-local, no API calls) ──────────────────────────────
+// Runs in a background worker: making the audio used to freeze the page for seconds.
 // ponytail: simple blob cache, unbounded — clear on page reload, fine for kiosk use
 const _audioCache = new Map<string, Blob>()
+let _ttsWorker: Worker | null = null
+let _ttsBroken = false
+let _ttsSeq = 0
+const _ttsWaiting = new Map<number, (blob: Blob | null) => void>()
 
-function getKokoroTts() {
-  if (_kokoroTts) return Promise.resolve(_kokoroTts)
-  if (_kokoroPromise) return _kokoroPromise
-  _kokoroPromise = (async () => {
+function ttsWorker(): Worker | null {
+  if (_ttsBroken) return null
+  if (!_ttsWorker) {
     try {
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      const { KokoroTTS } = await import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/kokoro-js/+esm')
-      _kokoroTts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'q8' })
-      return _kokoroTts
-    } catch {
-      return null
-    }
-  })()
-  return _kokoroPromise
+      _ttsWorker = new Worker(new URL('./tts.worker.ts', import.meta.url), { type: 'module' })
+      _ttsWorker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; blob?: Blob }>) => {
+        _ttsWaiting.get(e.data.id)?.(e.data.ok ? e.data.blob ?? null : null)
+        _ttsWaiting.delete(e.data.id)
+        if (!e.data.ok) _ttsBroken = true
+      }
+      _ttsWorker.onerror = () => {
+        _ttsBroken = true
+        _ttsWaiting.forEach(done => done(null))
+        _ttsWaiting.clear()
+      }
+    } catch { _ttsBroken = true; return null }
+  }
+  return _ttsWorker
 }
+
+// Audio for the text, or null when the voice can't be made (then the browser's own voice is used)
+function makeSpeech(text?: string): Promise<Blob | null> {
+  if (text && _audioCache.has(text)) return Promise.resolve(_audioCache.get(text)!)
+  const w = ttsWorker()
+  if (!w) return Promise.resolve(null)
+  const id = ++_ttsSeq
+  return new Promise(resolve => {
+    _ttsWaiting.set(id, blob => { if (blob && text) _audioCache.set(text, blob); resolve(blob) })
+    w.postMessage({ id, text })
+  })
+}
+const getKokoroTts = () => makeSpeech()
 
 import * as api from '../../api'
 import { storage } from '../../storage'
 import type { SessionNode, SessionEnvelope, RequestLog } from '../../types'
 import NodeRenderer, { FaceScanLoader, type AnswerPayload } from './NodeRenderer'
+import { isPhoneNode, maskPhone, isReadyPrompt, mentionsIdCard, READY_ID_TEXT, isIdReady, markIdReady } from './phone'
 import './Kiosk.css'
 
-// Kick off model download immediately — by the time the first message arrives it's (partially) warm
-getKokoroTts()
 
 type Screen = 'welcome' | 'loading' | 'flow' | 'ended' | 'error'
 type HistoryItem = { role: 'bot' | 'user'; text: string; imageUrl?: string; fileMime?: string; fileName?: string }
 
+// Shown on the Thank-you page until the flow sends the real token and counter
+const SAMPLE_TOKEN = { number: 'A-03', counter: 'Counter 5' }
+
 const IDLE_TIMEOUT_MS  = 150_000
 const COUNTDOWN_START  = 30
 const SCAN_FINISH_MS   = 1000   // how long the completed face-check (full ring, all ticks) stays before the next step
-const ARC_CIRCUMFERENCE = 2 * Math.PI * 24  // r=24 on 56×56 SVG
+
+// The welcome screen already greets the patient, so a short greeting at the start of the
+// flow's first message ("Welcome to the Hospital.", "Hello!") is dropped instead of repeated.
+const GREETING = /^(hello|hi|hey|welcome|good (morning|afternoon|evening))\b/i
+function dropGreeting(text: string): string {
+  const sentences = text.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/g) ?? [text]
+  let i = 0
+  while (i < sentences.length - 1 && GREETING.test(sentences[i].trim()) && sentences[i].trim().split(/\s+/).length <= 6) i++
+  return i ? sentences.slice(i).join('').trim() : text
+}
+
+// What the patient sees while the server works on their answer, instead of a blank screen
+function waitingText(a: AnswerPayload, node: SessionNode | null): { title: string; detail?: string } {
+  if (a.type === 'file') {
+    return node?.input?.capture_type === 'id'
+      ? { title: 'Reading your ID card…' }
+      : { title: 'Uploading your document…' }
+  }
+  if (a.type === 'option') return { title: 'Got it', detail: a.label ?? undefined }
+  if (node?.input?.inbound_type === 'otp') return { title: 'Checking your code…' }
+  if (node && isPhoneNode(node)) return { title: 'Checking your number…', detail: maskPhone(a.value) }
+  return { title: 'Thank you — one moment…' }
+}
+
+function WaitingCard({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <div className="kiosk-waiting" role="status" aria-live="polite">
+      <span className="kiosk-waiting-spin" aria-hidden="true" />
+      <p className="kiosk-waiting-title">{title}</p>
+      {detail && <p className="kiosk-waiting-detail">{detail}</p>}
+    </div>
+  )
+}
+
+// Hospital name with today's date and the time, at the top of every kiosk screen
+function BrandHeader() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    // tick on the minute so the clock never lags
+    let t: ReturnType<typeof setTimeout>
+    const tick = () => { setNow(new Date()); t = setTimeout(tick, 60_000 - (Date.now() % 60_000)) }
+    t = setTimeout(tick, 60_000 - (Date.now() % 60_000))
+    return () => clearTimeout(t)
+  }, [])
+  const date = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
+  const time = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return (
+    <header className="kiosk-brand">
+      <div className="kiosk-brand-name">
+        <span className="kiosk-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5z" /></svg>
+        </span>
+        <span><strong>MEDNET</strong> Hospital</span>
+      </div>
+      <p className="kiosk-brand-time">
+        <span>{date}</span>
+        <span className="kiosk-brand-dot" aria-hidden="true">·</span>
+        <time dateTime={now.toISOString()}>{time}</time>
+      </p>
+    </header>
+  )
+}
+
+// The message is shown sentence by sentence; each fades up after the one before
+function splitSentences(text: string): string[] {
+  return (text.match(/[^.!?]+[.!?]+["”')\]]*\s*|[^.!?]+$/g) ?? [text]).map(s => s.trim()).filter(Boolean)
+}
+// Roughly the time it takes to read (and hear) a sentence before the next one comes in
+function sentenceDelay(s: string): number {
+  const words = s.split(/\s+/).length
+  return Math.min(2400, Math.max(700, words * 260))
+}
 
 function answerText(a: AnswerPayload): string {
   if (a.type === 'text')   return a.value
@@ -53,17 +144,21 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
   const [errorMsg, setErrorMsg]         = useState('')
   const [countdown, setCountdown]       = useState<number | null>(null)
   const [historyOpen, setHistoryOpen]    = useState(false)
+  const [staffHelp, setStaffHelp]        = useState(false)   // "Ask staff for help" pop-up open
+  // ponytail: no staff-alert service yet — wire the real notification in where setStaffHelp(true) is called
   const [submitting, setSubmitting]     = useState(false)
 
   // typewriter + history
   const [history, setHistory]             = useState<HistoryItem[]>([])
   const [currentBotText, setCurrentBotText] = useState('')
-  const [wordsShown, setWordsShown]       = useState(0)
+  const [shownCount, setShownCount]       = useState(0)
   const [typewriterDone, setTypewriterDone] = useState(true)
   const [pendingFinal, setPendingFinal]   = useState(false)
   const [scanPhotoUrl, setScanPhotoUrl]   = useState<string | null>(null)  // face photo being checked
   const [scanDone, setScanDone]           = useState(false)                 // answer arrived: finish the loader
   const [endText, setEndText]             = useState('')                    // last message, shown on the Thank-you page
+  const [waiting, setWaiting]             = useState<{ title: string; detail?: string } | null>(null)
+  useEffect(() => { if (currentBotText) setWaiting(null) }, [currentBotText])
   const lastBotTextRef                    = useRef('')
   useEffect(() => { if (currentBotText) lastBotTextRef.current = currentBotText }, [currentBotText])
   const scanRef                           = useRef<string | null>(null)
@@ -81,6 +176,7 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
   // error retries all trigger the typewriter correctly.
   const nodesGenRef      = useRef(0)
   const processedGenRef  = useRef(0)
+  const firstMessageRef  = useRef(false)   // next bot message is the first of a new check-in
   const historyEndRef    = useRef<HTMLDivElement>(null)
   const idempotencyKey   = useRef('')
   const pendingAnswer    = useRef<AnswerPayload | null>(null)
@@ -103,17 +199,20 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     clearTimeout(idleTimer.current)
     const sess = storage.getSession()
     if (sess) {
-      try { await api.deleteSession(sess.session_id, sess.api_key) } catch { /* best-effort */ }
+      // Close the old session in the background: the patient shouldn't wait 2–3s for the server
       storage.clearSession()
+      api.deleteSession(sess.session_id, sess.api_key).catch(() => { /* best-effort */ })
     }
     setNodes([])
     setHistory(h => { h.forEach(i => i.imageUrl && URL.revokeObjectURL(i.imageUrl)); return [] })
     storage.clearHistory()
     setCurrentBotText('')
-    setWordsShown(0)
+    setShownCount(0)
     setTypewriterDone(true)
     setPendingFinal(false)
     setEndText('')
+    setWaiting(null)
+    markIdReady(false)
     setScreen('welcome')
   }, [clearCountdown, clearScan])
 
@@ -159,9 +258,13 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     processedGenRef.current = nodesGenRef.current
     const showNext = () => {
       if (!nodes.length) return
-      const botText = nodes.flatMap(n => n.messages.map(m => m.text)).filter(Boolean).join(' ')
+      let botText = nodes.flatMap(n => n.messages.map(m => m.text)).filter(Boolean).join(' ')
+      if (firstMessageRef.current) { firstMessageRef.current = false; botText = dropGreeting(botText) }
+      // Ready screen + ID scan are one step: short ready wording, then no second ID instruction screen
+      if (nodes.some(n => isReadyPrompt(n) && mentionsIdCard(n))) botText = READY_ID_TEXT
+      else if (isIdReady() && nodes.some(n => n.type === 'question_capture' && n.input?.capture_type === 'id')) botText = ''
       if (botText) setCurrentBotText(botText)
-      else setTypewriterDone(true)
+      else { setWaiting(null); setTypewriterDone(true) }
       if (nodes.some(n => n.type === 'end')) setPendingFinal(true)
     }
     // Face check finished: let the ring complete and the last tick show, then move on
@@ -182,66 +285,42 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
   // ── Word-by-word reveal + Kokoro TTS (synced) ─────────────────────────────────────
   useEffect(() => {
     if (!currentBotText) return
-    setWordsShown(0)
+    setShownCount(0)
     setTypewriterDone(false)
 
     let cancelled = false
     let audioEl: HTMLAudioElement | null = null
     let audioUrl: string | null = null
     let twTimer: ReturnType<typeof setTimeout> | null = null
-    let started = false
 
-    // Words appear one by one (soft fade-up), paced roughly to speech: longer words wait longer.
-    const words = splitWords(currentBotText)
-    const startTypewriter = () => {
-      if (started || cancelled) return
-      started = true
-      let i = 0
-      const next = () => {
-        if (cancelled) return
-        i++
-        setWordsShown(i)
-        if (i >= words.length) { setTypewriterDone(true); return }
-        twTimer = setTimeout(next, wordDelay(words[i - 1]))
-      }
-      next()
-    }
-
-    // If model is already warm use a short fence; cold load keeps the full 800ms grace
-    const fallback = setTimeout(startTypewriter, _kokoroTts ? 50 : 800)
-
-    const speakWithBrowser = () => {
+    // Sentences fade up one after the other, starting at once; the voice catches up on its own
+    const sentences = splitSentences(currentBotText)
+    let i = 0
+    const next = () => {
       if (cancelled) return
-      clearTimeout(fallback)
+      i++
+      setShownCount(i)
+      if (i >= sentences.length) { setTypewriterDone(true); return }
+      twTimer = setTimeout(next, sentenceDelay(sentences[i - 1]))
+    }
+    twTimer = setTimeout(next, 120)
+
+    makeSpeech(currentBotText).then(blob => {
+      if (cancelled) return
+      if (blob) {
+        audioUrl = URL.createObjectURL(blob)
+        audioEl = new Audio(audioUrl)
+        audioEl.play().catch(() => {})
+        return
+      }
       window.speechSynthesis?.cancel()
       const utt = new SpeechSynthesisUtterance(currentBotText)
       utt.rate = 0.95
       window.speechSynthesis?.speak(utt)
-      startTypewriter()
-    }
-
-    getKokoroTts().then(async tts => {
-      if (cancelled) return
-      if (!tts) { speakWithBrowser(); return }
-      try {
-        let blob = _audioCache.get(currentBotText)
-        if (!blob) {
-          const audio = await tts.generate(currentBotText, { voice: 'af_heart' })
-          blob = audio.toBlob() as Blob
-          _audioCache.set(currentBotText, blob)
-        }
-        if (cancelled) return
-        audioUrl = URL.createObjectURL(blob)
-        audioEl = new Audio(audioUrl)
-        clearTimeout(fallback)
-        audioEl.play().catch(() => {})
-        startTypewriter()
-      } catch { speakWithBrowser() }
     })
 
     return () => {
       cancelled = true
-      clearTimeout(fallback)
       if (twTimer) clearTimeout(twTimer)
       audioEl?.pause()
       if (audioUrl) URL.revokeObjectURL(audioUrl)
@@ -273,7 +352,7 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
         setHistory(h => { h.forEach(i => i.imageUrl && URL.revokeObjectURL(i.imageUrl)); return [] })
         storage.clearHistory()
         setCurrentBotText('')
-        setWordsShown(0)
+        setShownCount(0)
         setCountdown(null)
         setScreen('welcome')
       }
@@ -295,7 +374,11 @@ useEffect(() => {
 }, [typewriterDone, pendingFinal, triggerEnded])
 
   // ── Pre-warm Kokoro on mount so model is ready before first bot message ──
-  useEffect(() => { getKokoroTts() }, [])
+  // (once, after the welcome screen has drawn, so the download doesn't compete with the page itself)
+  useEffect(() => {
+    const t = setTimeout(getKokoroTts, 800)
+    return () => clearTimeout(t)
+  }, [])
 
   // ── On mount: restore session ────────────────────────────────────────────
   useEffect(() => {
@@ -330,11 +413,12 @@ useEffect(() => {
     clearScan()
     lastBotTextRef.current = ''
     setEndText('')
+    setWaiting(null)
     setScreen('loading')
     setHistory([])
     storage.clearHistory()
     setCurrentBotText('')
-    setWordsShown(0)
+    setShownCount(0)
     setTypewriterDone(true)
     setPendingFinal(false)
     try {
@@ -346,6 +430,7 @@ useEffect(() => {
         flow_id: flowId,
         expires_at: envelope.expires_at,
       })
+      firstMessageRef.current = true
       nodesGenRef.current++
       setNodes(envelope.nodes)
       setScreen('flow')
@@ -396,6 +481,7 @@ useEffect(() => {
           return [...prev.slice(0, -1), { ...last, error: { code: code ?? 'file_too_large', message: extractMessage(err) } }]
         })
         setTypewriterDone(true)
+        setWaiting(null)
         clearScan()
         return
       }
@@ -436,7 +522,7 @@ useEffect(() => {
       return updated
     })
     setCurrentBotText('')
-    setWordsShown(0)
+    setShownCount(0)
     setTypewriterDone(false)
     nodesGenRef.current++
     setNodes(env.nodes)
@@ -466,8 +552,9 @@ useEffect(() => {
     const ct = activeInputNode?.input?.capture_type
     const isFaceCapture = activeInputNode?.type === 'question_capture' && !!ct && ct !== 'file' && ct !== 'id'
     setScanPhotoUrl(answer.type === 'file' && isFaceCapture ? (fileUrl ?? null) : null)
+    setWaiting(waitingText(answer, activeInputNode))
     setCurrentBotText('')
-    setWordsShown(0)
+    setShownCount(0)
     setTypewriterDone(false)
     idempotencyKey.current = crypto.randomUUID()
     pendingAnswer.current = answer
@@ -483,20 +570,30 @@ useEffect(() => {
       {/* progress bar */}
       {(screen === 'loading' || submitting) && <div className="kiosk-progress" />}
 
-      {/* history toggle */}
+      <BrandHeader />
+
+      {/* Slow, faded brand-colour background */}
+      <div className="kiosk-bg" aria-hidden="true"><span /><span /><span /></div>
+
+      {/* Conversation so far: a round chat button, filled so it is easy to spot */}
       <button
-        className="history-toggle"
+        className={`history-toggle${historyOpen ? ' is-open' : ''}`}
         onClick={() => setHistoryOpen(o => !o)}
-        aria-label={historyOpen ? 'Close history' : 'View history'}
+        aria-label={historyOpen ? 'Close conversation' : 'Show conversation'}
+        aria-expanded={historyOpen}
       >
-        {historyOpen ? '✕ History' : '☰ History'}
+        {historyOpen
+          ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+          : <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5c-4.97 0-9 3.4-9 7.6 0 2.25 1.16 4.27 3 5.66V20.5l3.53-1.94c.8.17 1.62.26 2.47.26 4.97 0 9-3.4 9-7.71S16.97 3.5 12 3.5Z" /><circle cx="8" cy="11.2" r="1.15" className="chat-dot" /><circle cx="12" cy="11.2" r="1.15" className="chat-dot" /><circle cx="16" cy="11.2" r="1.15" className="chat-dot" /></svg>}
       </button>
 
       {/* Start new session — visible mid-flow so staff can reset for next user */}
       {(screen === 'flow' || screen === 'ended' || screen === 'error') && (
         <button className="kiosk-reset-btn" onClick={resetToWelcome} title="Start new session">
-          <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-            <path fillRule="evenodd" d="M15.312 11.424a5.5 5.5 0 0 1-9.201 2.466l-.312-.311h2.433a.75.75 0 0 0 0-1.5H5.05a.75.75 0 0 0-.75.75v3.182a.75.75 0 0 0 1.5 0v-1.59l.311.311a7 7 0 0 0 11.712-3.138.75.75 0 0 0-1.511-.37Zm-9.624-6.848a5.5 5.5 0 0 1 9.2-2.466l.313.311h-2.433a.75.75 0 0 0 0 1.5h3.182a.75.75 0 0 0 .75-.75V.75a.75.75 0 0 0-1.5 0v1.59l-.311-.311A7 7 0 0 0 4.177 5.166a.75.75 0 0 0 1.511.41Z" clipRule="evenodd" />
+          {/* one round arrow back to the start */}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
+            <path d="M3.5 4v4.5H8" />
           </svg>
           New Session
         </button>
@@ -518,9 +615,7 @@ useEffect(() => {
 
       {screen === 'loading' && (
         <div className="kiosk-loading">
-          <div className="kiosk-dots">
-            <span /><span /><span />
-          </div>
+          <WaitingCard title="Starting your check-in…" />
         </div>
       )}
 
@@ -531,71 +626,85 @@ useEffect(() => {
             {currentBotText && (
               <div className="typewriter-wrap">
                 <p className="typewriter-text" aria-label={currentBotText}>
-                  {splitWords(currentBotText).map((w, i) => (
+                  {splitSentences(currentBotText).map((s, i) => (
                     <span key={i} aria-hidden="true">
-                      <span className={`tw-word${i < wordsShown ? ' is-in' : ''}`}>{w}</span>{' '}
+                      <span className={`tw-sentence${i < shownCount ? ' is-in' : ''}`}>{s}</span>{' '}
                     </span>
                   ))}
                 </p>
               </div>
             )}
             {!currentBotText && scanPhotoUrl && <FaceScanLoader photoUrl={scanPhotoUrl} done={scanDone} />}
-            {submitting && !currentBotText && !scanPhotoUrl && (
-              <div className="kiosk-dots">
-                <span /><span /><span />
-              </div>
+            {!currentBotText && !scanPhotoUrl && (waiting || submitting) && (
+              <WaitingCard {...(waiting ?? { title: 'One moment…' })} />
             )}
           </div>
 
           {/* node input — shown when typewriter done */}
-          {typewriterDone && activeInputNode && !pendingFinal && (
-            <NodeRenderer
-              node={activeInputNode}
-              onAnswer={onAnswer}
-              onAdvance={onAdvance}
-              disabled={submitting}
-            />
+          {/* The answer area takes its place under the question straight away (so the question
+              doesn't jump), and fades in once the message has finished */}
+          {activeInputNode && !pendingFinal && (currentBotText || typewriterDone) && (
+            <div className={`kiosk-answer${typewriterDone ? ' is-in' : ''}`} aria-hidden={!typewriterDone}>
+              <NodeRenderer
+                node={activeInputNode}
+                onAnswer={onAnswer}
+                onAdvance={onAdvance}
+                disabled={submitting}
+                shown={typewriterDone}
+              />
+            </div>
           )}
         </div>
       )}
 
       {screen === 'ended' && (
         <div className="kiosk-end">
-          <svg className="end-check-svg" viewBox="0 0 52 52">
-            <circle className="end-check-circle" cx="26" cy="26" r="25" />
-            <path className="end-check-path" d="M14 27 L22 35 L38 17" />
-          </svg>
-          <p className="end-headline">Thank you!</p>
-          {endText
-            ? <p className="end-message">{endText}</p>
-            : <p className="end-sub">Your check-in is complete.</p>}
-          {countdown !== null && (
-            <div className="end-arc-wrap" aria-label={`Resetting in ${countdown}s`}>
-              <svg className="end-arc-svg" viewBox="0 0 56 56">
-                <circle className="end-arc-track" cx="28" cy="28" r="24" />
-                <circle
-                  className="end-arc-fill"
-                  cx="28" cy="28" r="24"
-                  strokeDasharray={ARC_CIRCUMFERENCE}
-                  strokeDashoffset={ARC_CIRCUMFERENCE * (1 - countdown / COUNTDOWN_START)}
-                />
-              </svg>
-              <span className="end-arc-num">{countdown}</span>
-            </div>
-          )}
-          <button type="button" className="end-session-btn" onClick={resetToWelcome}>
-            End session
+          <div className="end-title">
+            <svg className="end-check-svg" viewBox="0 0 52 52" aria-hidden="true">
+              <circle className="end-check-circle" cx="26" cy="26" r="25" />
+              <path className="end-check-path" d="M14 27 L22 35 L38 17" />
+            </svg>
+            <p className="end-headline">Thank you!</p>
+          </div>
+          <div className="end-message">
+            <p className="end-message-text">{endText || 'Your check-in is complete.'}</p>
+            {/* Placeholder until the flow sends a real token: skipped when the message already gives one */}
+            {!/\btoken\b/i.test(endText) && (
+              <div className="end-token">
+                <span className="end-token-label">Your token number</span>
+                <span className="end-token-num">{SAMPLE_TOKEN.number}</span>
+                <span className="end-token-where">Please head to <strong>{SAMPLE_TOKEN.counter}</strong></span>
+              </div>
+            )}
+          </div>
+          {/* The countdown lives in the button: the number counts down and the lighter band drains away */}
+          <button
+            type="button"
+            className="end-session-btn"
+            onClick={resetToWelcome}
+            aria-label={countdown !== null ? `End session. Ends by itself in ${countdown} seconds` : 'End session'}
+            style={{ '--left': countdown !== null ? countdown / COUNTDOWN_START : 0 } as React.CSSProperties}
+          >
+            <span>End session</span>
+            {countdown !== null && <span className="end-session-count" aria-hidden="true">{countdown}s</span>}
           </button>
         </div>
       )}
 
       {screen === 'error' && (
         <div className="kiosk-error">
-          <span className="error-icon" aria-hidden="true">⚠</span>
-          <p className="error-message">{errorMsg}</p>
-          <div className="k-error-actions">
-            <button className="k-primary-btn" onClick={startFlow}>Try Again</button>
-            <button className="k-ghost-btn"   onClick={resetToWelcome}>Start Over</button>
+          <div className="error-card" role="alert">
+            <span className="error-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5h.01" />
+              </svg>
+            </span>
+            <p className="error-title">Something went wrong</p>
+            <p className="error-message">{errorMsg}</p>
+            <div className="k-error-actions">
+              <button className="k-ghost-btn"   onClick={resetToWelcome}>Start over</button>
+              <button className="k-primary-btn" onClick={startFlow}>Try again</button>
+            </div>
           </div>
         </div>
       )}
@@ -612,19 +721,40 @@ useEffect(() => {
         </div>
       )}
 
+      {/* Ask staff for help: always in the bottom-left corner */}
+      {!staffHelp && (
+        <button type="button" className="kiosk-help-btn" onClick={() => setStaffHelp(true)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.8" />
+            <path d="M12 17h.01" />
+          </svg>
+          Ask staff for help
+        </button>
+      )}
+
+      {/* Staff help pop-up, same full-screen style as "Still there?" */}
+      {staffHelp && (
+        <div className="kiosk-idle-overlay kiosk-help-overlay" role="alertdialog" aria-live="assertive" aria-labelledby="help-title">
+          <span className="kiosk-help-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 8.5a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 14.5 6 8.5Z" />
+              <path d="M10.2 20a2 2 0 0 0 3.6 0" />
+            </svg>
+          </span>
+          <p className="kiosk-idle-title" id="help-title">Help is on the way</p>
+          <p className="kiosk-idle-sub">We have notified the staff. They will be with you soon.</p>
+          <button type="button" className="kiosk-idle-btn" onClick={() => setStaffHelp(false)}>
+            Back
+          </button>
+        </div>
+      )}
+
       {/* history drawer */}
       {historyOpen && (
         <aside className="history-drawer" aria-label="Conversation history">
+          {/* closed with the chat button (now an ✕) */}
           <div className="history-drawer-header">
-            <button
-              className="history-drawer-close"
-              onClick={() => setHistoryOpen(false)}
-              aria-label="Close history"
-            >
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
-                <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
             <h2 className="history-drawer-title">History</h2>
           </div>
           {history.length === 0 && <p className="history-drawer-empty">No messages yet.</p>}
@@ -667,17 +797,6 @@ function extractMessage(err: unknown): string {
   return 'An unexpected error occurred. Please try again.'
 }
 
-// ── Word-by-word helpers ─────────────────────────────────────────────────────
-function splitWords(text: string): string[] {
-  return text.trim().split(/\s+/).filter(Boolean)
-}
-
-// ~45 ms per character (close to the old typewriter pace), with a floor and a ceiling
-function wordDelay(word: string): number {
-  return Math.min(420, Math.max(170, (word.length + 1) * 45))
-}
-
-// ── Touch icon (from the Mednet kiosk designs, "Touch SVG") ──────────────────
 function TouchIcon() {
   return (
     <span className="touch-icon" aria-hidden="true">

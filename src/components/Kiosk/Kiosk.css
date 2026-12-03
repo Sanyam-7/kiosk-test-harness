@@ -19,7 +19,7 @@
   --k-accent:       #1A6BB0;
   --k-accent-dark:  #115293;
   --k-accent-light: #EBF3FC;
-  --k-accent-glow:  rgba(26,107,176,.12);
+  --k-accent-glow:  rgba(var(--k-accent-rgb),.12);
   --k-rose:         #C0392B;
   --k-rose-bg:      #FEF2F2;
   --k-stone:        #A8BACD;
@@ -31,6 +31,53 @@
   --k-font:         'DM Sans', system-ui, sans-serif;
   --k-radius:       12px;
   --k-radius-lg:    18px;
+
+  /* Brand theme — "Ocean" (default). Each theme below swaps only these. */
+  --k-accent-rgb:   26,107,176;
+  --k-ink:          #014073;   /* icon outlines */
+  --k-soft-1:       #7AD7F0;   /* icon highlights */
+  --k-soft-2:       #ADE9FF;
+  --k-line:         #B9CDE2;   /* card borders */
+  --k-bg-edge:      #D8E8F4;
+  --k-blob-1:       #9CC9F2;   /* faded background colours */
+  --k-blob-2:       #C9D8FF;
+  --k-blob-3:       #A8E6F0;
+}
+
+:root[data-kiosk-theme="mint"] {
+  --k-accent:       #0E7C76;
+  --k-accent-dark:  #095E59;
+  --k-accent-rgb:   14,124,118;
+  --k-accent-light: #E6F6F3;
+  --k-accent-glow:  rgba(14,124,118,.12);
+  --k-ink:          #0A4B47;
+  --k-soft-1:       #7FDCCB;
+  --k-soft-2:       #B9F0E4;
+  --k-line:         #B8DCD6;
+  --k-border:       #C6E2DD;
+  --k-bg:           #F2F8F7;
+  --k-bg-edge:      #D5ECE8;
+  --k-blob-1:       #9FE3D3;
+  --k-blob-2:       #BFE6F5;
+  --k-blob-3:       #E2F1C9;
+}
+
+:root[data-kiosk-theme="lavender"] {
+  --k-accent:       #5A55D6;
+  --k-accent-dark:  #433FB2;
+  --k-accent-rgb:   90,85,214;
+  --k-accent-light: #EFEEFE;
+  --k-accent-glow:  rgba(90,85,214,.12);
+  --k-ink:          #2F2A84;
+  --k-soft-1:       #B4AEFF;
+  --k-soft-2:       #DAD7FF;
+  --k-line:         #CFCDEF;
+  --k-border:       #D8D6F2;
+  --k-bg:           #F6F5FC;
+  --k-bg-edge:      #E4E1F7;
+  --k-blob-1:       #C7C2FF;
+  --k-blob-2:       #F6C9DD;
+  --k-blob-3:       #BFD7FF;
 }
 
 /* ── Root screen: fills <main> flex container ────────────────────────────── */
@@ -41,7 +88,7 @@
   min-height: 0;
   background: var(--k-bg);
   background-image: radial-gradient(ellipse 130% 90% at 50% 50%,
-    var(--k-bg) 35%, #D8E8F4 100%);
+    var(--k-bg) 35%, var(--k-bg-edge) 100%);
   font-family: var(--k-font);
   font-weight: 400;
   color: var(--k-text);
@@ -181,7 +228,7 @@
   padding: 0;
   border-radius: 50%;
   cursor: pointer;
-  box-shadow: 0 10px 34px rgba(26,107,176,.18);
+  box-shadow: 0 10px 34px rgba(var(--k-accent-rgb),.18);
   transition: transform 200ms ease, box-shadow 200ms ease;
   position: relative;
   width: clamp(150px, 22vw, 210px);
@@ -189,7 +236,7 @@
 }
 .kiosk-begin-btn:hover {
   transform: translateY(-3px);
-  box-shadow: 0 14px 40px rgba(26,107,176,.26);
+  box-shadow: 0 14px 40px rgba(var(--k-accent-rgb),.26);
 }
 /* Start check-in = the touch circle itself (as in the Mednet kiosk designs).
    Hand taps, arcs pulse from the fingertip, and a soft halo invites the touch. */
@@ -200,7 +247,7 @@
   position: absolute;
   inset: -1px;
   border-radius: 50%;
-  border: 2px solid rgba(26,107,176,.35);
+  border: 2px solid rgba(var(--k-accent-rgb),.35);
   animation: touch-halo 2.4s ease-out infinite;
   pointer-events: none;
 }
@@ -208,6 +255,40 @@
   0%   { transform: scale(1);    opacity: .9; }
   70%  { transform: scale(1.28); opacity: 0; }
   100% { transform: scale(1.28); opacity: 0; }
+}
+
+/* "Say ready" answer: same round button as Start, with the ID card in the touch-icon colours */
+.ready-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: clamp(28px, 6vh, 64px);
+}
+
+.ready-icon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.ready-icon svg { width: 58%; height: auto; overflow: visible; }
+.ready-card {
+  stroke: var(--k-ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ready-line {
+  stroke: var(--k-soft-1);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  animation: ready-pulse 1.8s ease-out infinite;
+}
+.ready-line-2 { stroke: var(--k-soft-2); animation-delay: .22s; }
+@keyframes ready-pulse { 0%, 12% { opacity: .35; } 32% { opacity: 1; } 70%, 100% { opacity: .35; } }
+
+.ready-caption {
+  margin: 0;
+  white-space: pre;
+  font-family: var(--k-font);
+  font-size: clamp(1.05rem, 2vw, 1.3rem);
+  color: var(--k-text-dim);
 }
 
 .touch-icon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
@@ -242,23 +323,46 @@
   justify-content: center;
 }
 
-.kiosk-dots {
-  display: flex;
-  gap: 10px;
-}
-.kiosk-dots span {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--k-stone);
-  animation: dot-bounce 1.2s ease-in-out infinite;
-}
-.kiosk-dots span:nth-child(2) { animation-delay: .15s; }
-.kiosk-dots span:nth-child(3) { animation-delay: .30s; }
 @keyframes dot-bounce {
   0%, 80%, 100% { transform: translateY(0); opacity: .4; }
   40%            { transform: translateY(-12px); opacity: 1; }
 }
+
+/* ── Waiting card: says what is happening instead of a blank screen ───────── */
+.kiosk-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  animation: waiting-in 250ms ease both;
+}
+.kiosk-waiting-spin {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 4px solid var(--k-accent-light);
+  border-top-color: var(--k-accent);
+  animation: waiting-spin 900ms linear infinite;
+}
+.kiosk-waiting-title {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 2rem);
+  font-weight: 600;
+  color: var(--k-text);
+}
+.kiosk-waiting-detail {
+  margin: 0;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--k-surface);
+  border: 1px solid var(--k-border);
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  font-weight: 500;
+  color: var(--k-text-dim);
+}
+@keyframes waiting-spin { to { transform: rotate(360deg); } }
+@keyframes waiting-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ── Flow layout ──────────────────────────────────────────────────────────── */
 .kiosk-flow {
@@ -293,57 +397,20 @@
   letter-spacing: -0.01em;
 }
 
-/* Word-by-word reveal: each word fades up gently as it is spoken */
-.tw-word {
+/* Sentence by sentence: each one fades up after the one before */
+.tw-sentence {
   display: inline-block;
   opacity: 0;
-  transform: translateY(0.45em);
-  filter: blur(2px);
 }
-.tw-word.is-in {
-  animation: word-in 620ms cubic-bezier(.22,.61,.36,1) forwards;
+.tw-sentence.is-in {
+  opacity: 1;
+  animation: sentence-in 700ms cubic-bezier(.22,.61,.36,1) both;
 }
-@keyframes word-in {
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+@keyframes sentence-in {
+  from { opacity: 0; transform: translateY(0.45em); filter: blur(2px); }
 }
 
 /* ── Capture consent: seamless kiosk button — no panel, no separator ─────── */
-.kiosk-capture-consent {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(16px, 2.5vw, 28px) clamp(20px, 5vw, 60px) clamp(36px, 6vw, 64px);
-  gap: 14px;
-  animation: fade-up 300ms ease both;
-}
-
-.k-open-camera-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: clamp(18px, 3.5vw, 26px) clamp(40px, 8vw, 72px);
-  border-radius: 999px;
-  background: var(--k-accent);
-  color: #fff;
-  border: none;
-  font-family: var(--k-font);
-  font-size: clamp(1.1rem, 3vw, 1.6rem);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  box-shadow: 0 8px 28px rgba(26,107,176,.30);
-  transition: transform 200ms ease, background 160ms ease, box-shadow 200ms ease;
-}
-.k-open-camera-btn:hover:not(:disabled) {
-  background: var(--k-accent-dark);
-  transform: translateY(-3px);
-  box-shadow: 0 14px 40px rgba(26,107,176,.42);
-}
-.k-open-camera-btn:active:not(:disabled) { transform: translateY(0); }
-.k-open-camera-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ── Input bar ────────────────────────────────────────────────────────────── */
 .kiosk-input-bar {
@@ -379,6 +446,65 @@
 .k-text-field::placeholder { color: var(--k-text-faint) !important; }
 .k-text-field:disabled { opacity: .5 !important; cursor: not-allowed; }
 
+/* Country code picker, to the left of the phone number */
+.k-cc { position: relative; flex: none; }
+.k-cc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-height: clamp(44px, 6vh, 52px);
+  padding: 0 clamp(14px, 2vw, 18px);
+  border-radius: 999px;
+  border: 1.5px solid var(--k-border);
+  background: var(--k-surface);
+  font-family: var(--k-font);
+  font-size: clamp(1rem, 2vw, 1.15rem);
+  font-weight: 600;
+  color: var(--k-text);
+  cursor: pointer;
+}
+.k-cc-btn[aria-expanded="true"] { border-color: var(--k-accent); color: var(--k-accent); }
+.k-cc-scrim { position: fixed; inset: 0; z-index: 40; }
+.k-cc-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 41;
+  width: min(340px, 86vw);
+  max-height: 52vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--k-surface);
+  border: 1px solid var(--k-border);
+  border-radius: 18px;
+  box-shadow: var(--k-shadow-lg);
+  animation: fade-in 150ms ease both;
+}
+.k-cc-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  font-family: var(--k-font);
+  font-size: clamp(1rem, 2vw, 1.15rem);
+  color: var(--k-text);
+  text-align: left;
+  cursor: pointer;
+}
+.k-cc-option b { font-weight: 600; color: var(--k-text-dim); }
+.k-cc-option:hover { background: var(--k-accent-light); }
+.k-cc-option.is-on { background: var(--k-accent-light); color: var(--k-accent); }
+.k-cc-option.is-on b { color: var(--k-accent); }
+
 /* OTP digit boxes */
 .k-otp-digit {
   flex: none !important;
@@ -391,27 +517,6 @@
   font-weight: 600 !important;
   letter-spacing: 0 !important;
 }
-
-.k-send-btn {
-  flex-shrink: 0;
-  width: clamp(42px, 7vw, 52px);
-  height: clamp(42px, 7vw, 52px);
-  border-radius: 50%;
-  background: var(--k-accent);
-  border: none;
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 150ms ease, background 150ms ease, box-shadow 150ms ease;
-}
-.k-send-btn:hover:not(:disabled) {
-  background: var(--k-accent-dark);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 14px rgba(26,107,176,.35);
-}
-.k-send-btn:disabled { opacity: .4; cursor: not-allowed; }
 
 .k-hint {
   text-align: center;
@@ -471,7 +576,7 @@
   gap: clamp(16px, 2vw, 24px);
   min-height: clamp(88px, 11vh, 112px);
   padding: 14px clamp(20px, 2.6vw, 30px) 14px clamp(16px, 2vw, 24px);
-  border: 1.5px solid #B9CDE2;
+  border: 1.5px solid var(--k-line);
   border-radius: 20px;
   background: #FFFFFF;
   cursor: pointer;
@@ -496,7 +601,7 @@
 .k-options-grid.k-options-3col .k-opt-card { min-height: clamp(60px, 7.5vh, 76px); }
 .k-opt-card:hover:not(:disabled) {
   border-color: var(--k-accent);
-  box-shadow: 0 8px 24px rgba(26,107,176,.14), 0 1px 3px rgba(13,29,58,.06);
+  box-shadow: 0 8px 24px rgba(var(--k-accent-rgb),.14), 0 1px 3px rgba(13,29,58,.06);
 }
 .k-opt-card:active:not(:disabled),
 .k-opt-card.is-pressed,
@@ -553,32 +658,6 @@
 }
 
 /* Single option — big prominent button */
-.k-single-opt {
-  display: block;
-  width: 100%;
-  max-width: 560px;
-  margin: 0 auto;
-  padding: clamp(18px, 3.5vw, 26px) clamp(28px, 5vw, 44px);
-  border-radius: var(--k-radius-lg);
-  background: var(--k-accent);
-  color: #fff;
-  border: none;
-  font-family: var(--k-font);
-  font-size: clamp(1rem, 2.5vw, 1.3rem);
-  font-weight: 500;
-  cursor: pointer;
-  text-align: center;
-  letter-spacing: 0.01em;
-  box-shadow: 0 6px 20px rgba(26,107,176,.28);
-  transition: transform 200ms ease, background 160ms ease, box-shadow 200ms ease;
-  animation: opt-slide-up 720ms cubic-bezier(.22,.61,.36,1) backwards;
-}
-.k-single-opt:hover:not(:disabled) {
-  background: var(--k-accent-dark);
-  transform: translateY(-2px);
-  box-shadow: 0 10px 30px rgba(26,107,176,.38);
-}
-.k-single-opt:disabled { opacity: .45; cursor: not-allowed; }
 
 @keyframes opt-slide-up {
   from { opacity: 0; transform: translateY(28px); filter: blur(2px); }
@@ -606,21 +685,72 @@
 .k-primary-btn:hover:not(:disabled) {
   background: var(--k-accent-dark);
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(26,107,176,.30);
+  box-shadow: 0 6px 20px rgba(var(--k-accent-rgb),.30);
 }
 .k-primary-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ── Camera overlay ───────────────────────────────────────────────────────── */
+/* Light page; heading on top, camera in a rounded card, buttons underneath */
 .camera-overlay {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: #080808;
+  background: var(--k-bg);
+  background-image: radial-gradient(ellipse 130% 90% at 50% 50%, var(--k-bg) 35%, var(--k-bg-edge) 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(14px, 2.4vh, 24px);
+  padding: clamp(20px, 3.5vh, 40px) clamp(16px, 4vw, 48px);
+  overflow: hidden;
+  font-family: var(--k-font);
+}
+.camera-head { text-align: center; max-width: 720px; }
+.camera-title {
+  margin: 0;
+  font-size: clamp(1.6rem, 3.6vw, 2.6rem);
+  font-weight: 600;
+  color: var(--k-text);
+}
+.camera-sub {
+  margin: 6px 0 0;
+  min-height: 1.4em;
+  font-size: clamp(1.05rem, 2vw, 1.35rem);
+  color: var(--k-text-dim);
+  transition: color 200ms ease;
+}
+.camera-sub.warn { color: #A86A12; }
+.camera-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1100px;
+  border-radius: 28px;
+  overflow: hidden;
+  background: #1B2638;
+  border: 4px solid #FFFFFF;
+  box-shadow: var(--k-shadow-lg);
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
 }
+
+/* No camera: a small light card with the file button instead of a big empty dark box */
+.camera-stage.is-fallback {
+  flex: 0 0 auto;
+  max-width: 560px;
+  min-height: 220px;
+  background: var(--k-surface);
+  border: 1px solid var(--k-border);
+  box-shadow: var(--k-shadow);
+}
+.camera-actions {
+  display: flex;
+  justify-content: center;
+  min-height: clamp(64px, 8vh, 80px);
+}
+.camera-actions:empty { min-height: 0; }
 
 .camera-video {
   position: absolute;
@@ -634,18 +764,12 @@
 .camera-captured-img {
   position: relative;
   z-index: 3;
-  width: min(86vw, 420px);
-  height: auto;
-  max-height: 62vh;
+  max-width: 88%;
+  max-height: 88%;
   object-fit: contain;
   transform: none;
-  margin-bottom: 80px;
   border-radius: 20px;
-  border: 3px solid var(--k-accent);
-  background: #111;
-  box-shadow:
-    0 0 0 8px rgba(26,107,176,.18),
-    0 24px 64px rgba(0,0,0,.6);
+  box-shadow: 0 16px 48px rgba(0,0,0,.35);
   animation: capture-pop 300ms cubic-bezier(.22,1,.36,1) both;
 }
 @keyframes capture-pop {
@@ -653,36 +777,14 @@
   to   { opacity: 1; transform: scale(1); }
 }
 
-.camera-overlay::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse 68% 78% at 50% 50%, transparent 38%, rgba(0,0,0,.72) 100%);
-  z-index: 1;
-  pointer-events: none;
-}
-
 .camera-guide {
   position: relative;
   z-index: 2;
   pointer-events: none;
 }
-.camera-guide:has(.id-frame-svg) {
-  width: min(84vw, 660px);   /* bigger target for the ID card (was 440px) */
-  aspect-ratio: 85.6/54;
-}
-.id-frame-svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
 
 .id-capture-btn {
-  position: absolute;
-  bottom: 44px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10;
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 12px;
@@ -695,85 +797,20 @@
   font-size: clamp(1.15rem, 2.2vw, 1.45rem);
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 20px rgba(26,107,176,.42);
+  box-shadow: 0 4px 20px rgba(var(--k-accent-rgb),.42);
   transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
   min-height: clamp(64px, 8vh, 80px);
 }
 .id-capture-btn:hover {
   background: var(--k-accent-dark);
-  transform: translateX(-50%) translateY(-2px);
-  box-shadow: 0 8px 28px rgba(26,107,176,.52);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 28px rgba(var(--k-accent-rgb),.52);
 }
 .id-capture-btn:active {
-  transform: translateX(-50%) scale(0.97);
-}
-
-.camera-scan-label {
-  position: absolute;
-  top: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
-  max-width: 90vw;
-  padding: 10px 22px;
-  border-radius: 999px;
-  background: rgba(0,0,0,.52);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #fff;
-  font-family: var(--k-font);
-  font-size: clamp(0.88rem, 2vw, 1rem);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  text-align: center;
-  white-space: normal;
-  transition: color 250ms ease;
-}
-.camera-scan-label.warn { color: #F2C078; }
-.camera-scan-label.ok   { color: #80CAEF; }
-.camera-scan-label.analyzing { color: #80CAEF; font-weight: 600; }
-
-.camera-analyze-bar {
-  position: absolute;
-  bottom: 0; left: 0;
-  height: 3px;
-  width: 0%;
-  background: linear-gradient(90deg, #115293 0%, #1A6BB0 60%, #6AAEDC 100%);
-  z-index: 10;
-  animation: analyze-fill 2s linear forwards;
-  box-shadow: 0 0 12px rgba(26,107,176,.65);
-}
-@keyframes analyze-fill {
-  from { width: 0%; }
-  to   { width: 100%; }
-}
-
-.capture-tick-overlay {
-  position: absolute;
-  top: 32px; left: 0; right: 0;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  animation: fade-in 200ms ease;
-}
-.capture-tick-svg {
-  width: clamp(48px, 8vw, 60px);
-  height: clamp(48px, 8vw, 60px);
-  filter: drop-shadow(0 4px 16px rgba(26,107,176,.65));
-  animation: tick-pop 400ms cubic-bezier(.34,1.56,.64,1) both;
-}
-@keyframes tick-pop {
-  from { transform: scale(.4); opacity: 0; }
-  to   { transform: scale(1); opacity: 1; }
+  transform: scale(0.97);
 }
 
 .camera-confirm-bar {
-  position: absolute;
-  left: 0; right: 0;
-  bottom: max(44px, env(safe-area-inset-bottom));
-  z-index: 10;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -793,10 +830,9 @@
   font-size: clamp(1.15rem, 2.2vw, 1.45rem);
   font-weight: 600;
   cursor: pointer;
-  border: 2px solid rgba(255,255,255,.6);
-  background: rgba(0,0,0,.45);
-  color: #FFFFFF;
-  backdrop-filter: blur(8px);
+  border: 2px solid var(--k-border);
+  background: var(--k-surface);
+  color: var(--k-text);
   transition: all 160ms ease;
   text-decoration: none;
   display: inline-flex;
@@ -806,14 +842,14 @@
   min-height: clamp(64px, 8vh, 80px);
 }
 .camera-confirm-retake:hover {
-  background: rgba(0,0,0,.65);
-  border-color: rgba(255,255,255,.55);
+  border-color: var(--k-accent);
+  color: var(--k-accent);
 }
 .camera-confirm-retake-exhausted {
   display: inline-flex;
   align-items: center;
   font-size: clamp(1rem, 1.8vw, 1.15rem);
-  color: rgba(255,255,255,.45);
+  color: var(--k-text-dim);
   padding: 0 16px;
   font-family: var(--k-font);
 }
@@ -830,13 +866,13 @@
   border: 2px solid transparent;
   background: var(--k-accent);
   color: #fff;
-  box-shadow: 0 4px 20px rgba(26,107,176,.42);
+  box-shadow: 0 4px 20px rgba(var(--k-accent-rgb),.42);
   transition: all 160ms ease;
   min-height: clamp(64px, 8vh, 80px);
 }
 .camera-confirm-use:hover {
   background: var(--k-accent-dark);
-  box-shadow: 0 6px 28px rgba(26,107,176,.56);
+  box-shadow: 0 6px 28px rgba(var(--k-accent-rgb),.56);
 }
 
 .camera-fallback {
@@ -846,7 +882,7 @@
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  color: rgba(255,255,255,.8);
+  color: var(--k-text);
   text-align: center;
   padding: 32px;
   font-family: var(--k-font);
@@ -896,11 +932,7 @@
   text-align: center;
   letter-spacing: -0.02em;
 }
-.end-sub {
-  font-size: clamp(0.9rem, 2vw, 1.05rem);
-  color: var(--k-text-dim);
-  text-align: center;
-}
+
 /* The flow's last message (token number, where to go) stays on the Thank-you page */
 .end-message {
   max-width: min(720px, 90vw);
@@ -908,7 +940,7 @@
   padding: clamp(16px, 2.4vw, 24px) clamp(22px, 3vw, 34px);
   border-radius: 20px;
   background: #FFFFFF;
-  border: 1.5px solid #B9CDE2;
+  border: 1.5px solid var(--k-line);
   box-shadow: 0 6px 20px rgba(13,29,58,.08);
   font-size: clamp(1.2rem, 2.6vw, 1.7rem);
   font-weight: 600;
@@ -917,31 +949,34 @@
   text-align: center;
   text-wrap: balance;
 }
-
-.end-arc-wrap {
-  position: relative;
-  width: clamp(44px, 7vw, 60px);
-  height: clamp(44px, 7vw, 60px);
+.end-message-text { margin: 0; }
+.end-token {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 4px;
+  margin-top: clamp(14px, 2vw, 20px);
+  padding-top: clamp(14px, 2vw, 20px);
+  border-top: 1px solid #E1EAF4;
 }
-.end-arc-svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-.end-arc-track { fill: none; stroke: var(--k-border); stroke-width: 3; }
-.end-arc-fill {
-  fill: none;
-  stroke: var(--k-accent);
-  stroke-width: 3;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 1s linear;
-}
-.end-arc-num {
-  font-family: var(--k-font);
-  font-size: clamp(0.88rem, 1.8vw, 1.05rem);
-  font-weight: 400;
+.end-token-label {
+  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+  font-weight: 500;
   color: var(--k-text-dim);
-  position: relative;
 }
+.end-token-num {
+  font-size: clamp(3rem, 8vw, 4.8rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--k-accent);
+}
+.end-token-where {
+  font-size: clamp(1.1rem, 2.2vw, 1.45rem);
+  font-weight: 500;
+  color: var(--k-text);
+}
+.end-token-where strong { font-weight: 700; }
 
 /* ── Error ────────────────────────────────────────────────────────────────── */
 .kiosk-error {
@@ -1027,12 +1062,12 @@
   font-size: clamp(2rem, 5vw, 3.5rem);
   font-weight: 700;
   color: #fff;
-  box-shadow: 0 0 40px rgba(26,107,176,.4);
+  box-shadow: 0 0 40px rgba(var(--k-accent-rgb),.4);
   animation: idle-count-pulse 1s ease-in-out infinite;
 }
 @keyframes idle-count-pulse {
   0%, 100% { border-color: rgba(255,255,255,.25); }
-  50%       { border-color: rgba(26,107,176,.8); }
+  50%       { border-color: rgba(var(--k-accent-rgb),.8); }
 }
 
 .kiosk-idle-btn {
@@ -1047,13 +1082,13 @@
   font-weight: 600;
   cursor: pointer;
   letter-spacing: 0.01em;
-  box-shadow: 0 8px 32px rgba(26,107,176,.45);
+  box-shadow: 0 8px 32px rgba(var(--k-accent-rgb),.45);
   transition: transform 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
 .kiosk-idle-btn:hover {
   background: var(--k-accent-dark);
   transform: translateY(-2px);
-  box-shadow: 0 12px 40px rgba(26,107,176,.55);
+  box-shadow: 0 12px 40px rgba(var(--k-accent-rgb),.55);
 }
 
 /* ── History drawer ───────────────────────────────────────────────────────── */
@@ -1098,27 +1133,7 @@
   text-transform: uppercase;
   color: var(--k-text-faint);
 }
-.history-drawer-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  color: var(--k-text-faint);
-  cursor: pointer;
-  line-height: 1;
-  transition: background 120ms ease, color 120ms ease;
-  font-family: var(--k-font);
-  padding: 0;
-  margin-left: -10px;
-}
-.history-drawer-close:hover {
-  background: var(--k-card);
-  color: var(--k-text);
-}
+
 .history-drawer-empty {
   font-size: clamp(1rem, 1.6vw, 1.1rem);
   color: var(--k-text-faint);
@@ -1399,7 +1414,6 @@
 .face-scan.is-done .fs-s3 i { animation: step-pop 320ms cubic-bezier(.34,1.56,.64,1) both; }
 @keyframes step-pop { from { transform: scale(.6); } to { transform: scale(1); } }
 
-
 /* ── File step: upload from the phone (QR code) ───────────────────────────── */
 .phone-upload {
   display: flex;
@@ -1410,7 +1424,7 @@
   padding: clamp(16px, 2.4vw, 24px);
   border-radius: 24px;
   background: #FFFFFF;
-  border: 1.5px solid #B9CDE2;
+  border: 1.5px solid var(--k-line);
   box-shadow: 0 6px 20px rgba(13,29,58,.08);
   animation: fade-up 400ms ease both;
 }
@@ -1422,7 +1436,7 @@
   font-size: clamp(1rem, 1.9vw, 1.2rem); color: var(--k-text-dim); line-height: 1.35; }
 .phone-upload-status { display: inline-flex; align-items: center; gap: 10px; margin: 0; padding: 8px 18px; border-radius: 999px;
   background: var(--k-accent-light); color: var(--k-accent-dark); font-size: clamp(.95rem, 1.7vw, 1.05rem); font-weight: 600; }
-.phone-upload-spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(26,107,176,.22); border-top-color: var(--k-accent);
+.phone-upload-spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(var(--k-accent-rgb),.22); border-top-color: var(--k-accent);
   animation: qr-spin 1s linear infinite; }
 @keyframes qr-spin { to { transform: rotate(360deg); } }
 .phone-upload-actions { display: flex; justify-content: center; margin-top: clamp(14px, 2vh, 20px); }
@@ -1430,7 +1444,7 @@
   min-height: 56px;
   padding: 0 36px;
   border-radius: 999px;
-  border: 1.5px solid #B9CDE2;
+  border: 1.5px solid var(--k-line);
   background: #FFFFFF;
   color: var(--k-text);
   font-family: var(--k-font);
@@ -1464,83 +1478,529 @@
   font-size: clamp(1.15rem, 2.2vw, 1.45rem);
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 6px 22px rgba(26,107,176,.32);
+  box-shadow: 0 6px 22px rgba(var(--k-accent-rgb),.32);
   transition: background 150ms ease, transform 120ms ease;
 }
 .end-session-btn:hover { background: var(--k-accent-dark); }
 .end-session-btn:active { transform: scale(.97); }
 .end-session-btn:focus-visible { outline: 3px solid var(--k-accent-dark); outline-offset: 4px; }
 
-/* ── Face camera (direction "C6"): soft oval, points on the real face, message chip ── */
-/* Oval sized to a face at kiosk distance; everything outside it is dimmed */
+/* ── Face camera: circle guide, frosted surround, countdown and scan on the face ── */
 .camera-guide:has(.face-halo) {
-  width: min(44vh, 70vw);
-  aspect-ratio: 3 / 4;
+  height: min(78%, 560px);
+  max-width: 84%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
 }
 .face-halo {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 3px solid #E0A458;
-  box-shadow: 0 0 0 200vmax rgba(8,12,18,.5);
+  border: 3px solid rgba(255,255,255,.7);
+  /* everything outside the circle is softly frosted, so the face stands out */
+  box-shadow: 0 0 0 200vmax rgba(232,240,248,.62);
+  overflow: hidden;
   transition: border-color 250ms ease;
 }
-.face-halo.ok { border-color: rgba(255,255,255,.75); }
+.face-halo.ok { border-color: var(--k-accent); }
 
-/* Points follow the eyes, nose, mouth and ears that the camera finds */
-.face-points {
+/* Ring fills around the face during 3-2-1 */
+.face-ring {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 3;
-  transform: scaleX(-1);          /* mirrored, like the video */
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  transform: rotate(-90deg);
   pointer-events: none;
 }
-.face-points circle {
-  fill: #80CAEF;
+.face-ring-prog {
+  fill: none;
   stroke: #FFFFFF;
-  stroke-width: 1.5;
-  opacity: .9;
-  transition: transform 150ms linear;
-  animation: pt-in 300ms ease both;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: face-ring-fill linear forwards;
 }
-@keyframes pt-in { from { opacity: 0; } to { opacity: .9; } }
+.face-ring-prog.full { animation: none; stroke-dashoffset: 0; }
+@keyframes face-ring-fill { to { stroke-dashoffset: 0; } }
 
-/* Message chip at the bottom; shows the 3-2-1 too */
-.face-chip {
+/* Big number in the middle of the face */
+.face-count {
+  position: relative;
+  z-index: 2;
+  font-size: clamp(4.5rem, 14vh, 8rem);
+  font-weight: 600;
+  line-height: 1;
+  color: #FFFFFF;
+  text-shadow: 0 4px 24px rgba(13,29,58,.55);
+  animation: face-count-in 1000ms ease both;
+}
+@keyframes face-count-in {
+  0%   { opacity: 0; transform: scale(1.4); }
+  18%  { opacity: .95; transform: scale(1); }
+  80%  { opacity: .95; }
+  100% { opacity: 0; transform: scale(.9); }
+}
+
+/* While the photo is taken, a soft light sweeps down over the face */
+.face-scanline {
   position: absolute;
-  left: 50%;
-  bottom: clamp(32px, 6vh, 56px);
-  transform: translateX(-50%);
-  z-index: 6;
+  left: 0;
+  right: 0;
+  height: 22%;
+  top: -22%;
+  background: linear-gradient(180deg, transparent, rgba(128,202,239,.28) 75%, rgba(255,255,255,.6));
+  animation: face-scan 1100ms ease-in-out infinite;
+}
+@keyframes face-scan { to { top: 100%; } }
+
+/* ── Hospital name, date and time at the top ─────────────────────────────── */
+.kiosk-brand {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: clamp(14px, 2.4vh, 26px) 150px 0;
+  text-align: center;
+}
+.kiosk-brand-name {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
-  max-width: 92vw;
-  margin: 0;
-  padding: clamp(12px, 1.6vh, 16px) clamp(22px, 2.6vw, 34px);
-  border-radius: 999px;
-  background: rgba(255,255,255,.96);
+  gap: 10px;
+  font-size: clamp(1.1rem, 2vw, 1.45rem);
+  font-weight: 500;
   color: var(--k-text);
-  font-family: var(--k-font);
-  font-size: clamp(1.1rem, 2.2vw, 1.5rem);
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: 0 8px 28px rgba(0,0,0,.35);
-  animation: fade-in 250ms ease both;
 }
-.face-chip.above-btn { bottom: calc(44px + clamp(64px, 8vh, 80px) + 20px); }
-.face-chip-dot { flex: none; width: 14px; height: 14px; border-radius: 50%; background: #E0A458; transition: background 250ms ease; }
-.face-chip-dot.ok { background: var(--k-accent); }
-.face-chip-num {
-  display: inline-grid;
+.kiosk-brand-name strong { font-weight: 700; letter-spacing: .08em; color: var(--k-accent-dark); }
+.kiosk-brand-mark {
+  display: grid;
   place-items: center;
-  min-width: 1.7em;
-  height: 1.7em;
-  border-radius: 50%;
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 8px;
+  background: var(--k-accent);
+}
+.kiosk-brand-mark svg { width: 64%; height: 64%; fill: #FFFFFF; }
+.kiosk-brand-time {
+  margin: 0;
+  font-size: clamp(.9rem, 1.5vw, 1.05rem);
+  color: var(--k-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.kiosk-brand-dot { margin: 0 .5em; color: var(--k-text-faint); }
+
+/* ── Question and answer sit together in the middle, with a fixed gap ──────── */
+.kiosk-flow {
+  overflow-y: auto;
+  gap: clamp(24px, 4.5vh, 48px);
+  padding: 0 0 clamp(16px, 3vh, 32px);
+}
+/* auto margins centre the group, and drop to 0 if it is taller than the screen */
+.kiosk-flow > .kiosk-stage { flex: 0 0 auto; margin-top: auto; padding-top: 0; padding-bottom: 0; }
+.kiosk-flow > :last-child { margin-bottom: auto; }
+.kiosk-answer { opacity: 0; pointer-events: none; transition: opacity 450ms ease; }
+.kiosk-answer.is-in { opacity: 1; pointer-events: auto; }
+.kiosk-answer .ready-bar,
+.kiosk-answer .kiosk-input-bar { padding-top: 0; padding-bottom: 0; }
+
+/* ── One button style everywhere ─────────────────────────────────────────────
+   Main action: blue pill. Other choice: white pill with a border. Same size and type. */
+.k-primary-btn, .camera-confirm-use, .end-session-btn, .id-capture-btn, .kiosk-idle-btn, .k-ghost-btn, .camera-confirm-retake, .k-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: clamp(220px, 22vw, 300px);
+  min-height: clamp(64px, 8vh, 80px);
+  padding: 0 clamp(28px, 3vw, 44px);
+  border-radius: 999px;
+  font-family: var(--k-font);
+  font-size: clamp(1.15rem, 2.2vw, 1.4rem);
+  font-weight: 600;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+}
+.k-primary-btn, .camera-confirm-use, .end-session-btn, .id-capture-btn, .kiosk-idle-btn {
+  border: 2px solid transparent;
   background: var(--k-accent);
   color: #FFFFFF;
-  animation: chip-num 1000ms ease both;
+  box-shadow: 0 6px 22px rgba(var(--k-accent-rgb),.30);
 }
-@keyframes chip-num { 0% { transform: scale(1.35); } 25%, 100% { transform: scale(1); } }
+.k-primary-btn:hover:not(:disabled), .camera-confirm-use:hover, .end-session-btn:hover,
+.id-capture-btn:hover, .kiosk-idle-btn:hover {
+  background: var(--k-accent-dark);
+  transform: none;
+  box-shadow: 0 8px 26px rgba(var(--k-accent-rgb),.38);
+}
+.k-ghost-btn, .camera-confirm-retake, .k-skip-btn {
+  border: 2px solid var(--k-border);
+  background: var(--k-surface);
+  color: var(--k-text);
+  box-shadow: 0 4px 14px rgba(13,29,58,.06);
+}
+.k-ghost-btn:hover, .camera-confirm-retake:hover, .k-skip-btn:hover:not(:disabled) {
+  border-color: var(--k-accent);
+  color: var(--k-accent);
+  background: var(--k-surface);
+}
+.k-primary-btn:active:not(:disabled), .camera-confirm-use:active, .end-session-btn:active, .id-capture-btn:active, .kiosk-idle-btn:active, .k-ghost-btn:active, .camera-confirm-retake:active, .k-skip-btn:active:not(:disabled) { transform: scale(.97); }
+.k-primary-btn:focus-visible, .camera-confirm-use:focus-visible, .end-session-btn:focus-visible, .k-ghost-btn:focus-visible, .camera-confirm-retake:focus-visible {
+  outline: 3px solid var(--k-accent-dark);
+  outline-offset: 4px;
+}
+
+/* ── Option cards: number, then an icon when the answer has one ──────────── */
+.k-opt-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: clamp(44px, 4.6vw, 56px);
+  height: clamp(44px, 4.6vw, 56px);
+  border-radius: 14px;
+  background: var(--k-accent-light);
+  color: var(--k-ink);
+}
+.k-opt-icon svg { width: 58%; height: 58%; }
+.k-options-grid:not(.k-options-list) .k-opt-icon { width: clamp(38px, 3.8vw, 46px); height: clamp(38px, 3.8vw, 46px); border-radius: 12px; }
+.k-opt-card.is-pressed .k-opt-icon { background: #FFFFFF; }
+/* cards fade up one after another only once the answer area is shown */
+.kiosk-answer:not(.is-in) .k-opt-card { animation: none; }
+.kiosk-flow { padding-top: clamp(14px, 3vh, 32px); }
+/* Thank-you page: sizes follow the screen height so it fits under the header */
+.kiosk-end { gap: clamp(10px, 2.2vh, 28px); padding: clamp(12px, 3vh, 60px) clamp(20px, 4vw, 40px); justify-content: flex-start; overflow-y: auto; min-height: 0; }
+.kiosk-end > :first-child { margin-top: auto; }
+.kiosk-end > :last-child { margin-bottom: auto; }
+.end-check-svg { width: clamp(48px, 9vh, 80px); height: clamp(48px, 9vh, 80px); flex: none; }
+.end-headline { margin: 0; font-size: clamp(1.8rem, 5.5vh, 3.2rem); }
+.end-token-num { font-size: clamp(2.6rem, 9vh, 4.8rem); }
+/* Check mark and "Thank you!" side by side, to leave room for the End session button */
+.end-title { display: flex; align-items: center; justify-content: center; gap: clamp(12px, 1.6vw, 20px); flex: none; }
+.end-title .end-check-svg { width: clamp(44px, 7vh, 64px); height: clamp(44px, 7vh, 64px); }
+.end-title .end-headline { line-height: 1; }
+.end-session-btn { flex: none; }
+/* End session button carries the countdown: a lighter band shows the time left and drains away */
+.end-session-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  gap: 14px;
+}
+.end-session-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(255, 255, 255, .16);
+  transform-origin: left;
+  transform: scaleX(var(--left, 0));
+  transition: transform 1s linear;
+}
+.end-session-count {
+  min-width: 2.6em;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .2);
+  font-size: .85em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   Minimal look: faded moving background, glass surfaces, chat button
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/* ── Background: three soft brand-colour clouds drifting very slowly ───────── */
+.kiosk-screen { isolation: isolate; background: var(--k-bg); background-image: none; }
+.kiosk-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.kiosk-bg span {
+  position: absolute;
+  width: 62vmax;
+  height: 62vmax;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: .5;
+  will-change: transform;
+}
+.kiosk-bg span:nth-child(1) {
+  background: radial-gradient(circle, var(--k-blob-1) 0%, transparent 68%);
+  top: -26vmax; left: -18vmax;
+  animation: bg-drift-1 38s ease-in-out infinite alternate;
+}
+.kiosk-bg span:nth-child(2) {
+  background: radial-gradient(circle, var(--k-blob-2) 0%, transparent 68%);
+  bottom: -30vmax; right: -20vmax;
+  animation: bg-drift-2 46s ease-in-out infinite alternate;
+}
+.kiosk-bg span:nth-child(3) {
+  background: radial-gradient(circle, var(--k-blob-3) 0%, transparent 68%);
+  top: 30%; left: 40%;
+  width: 46vmax; height: 46vmax;
+  opacity: .38;
+  animation: bg-drift-3 54s ease-in-out infinite alternate;
+}
+@keyframes bg-drift-1 { to { transform: translate(22vw, 16vh) scale(1.12); } }
+@keyframes bg-drift-2 { to { transform: translate(-20vw, -14vh) scale(1.08); } }
+@keyframes bg-drift-3 { 0% { transform: translate(-30%, -40%); } 100% { transform: translate(-60%, -10%) scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .kiosk-bg span { animation: none; } }
+
+/* the camera screen gets the same soft background colour */
+.camera-overlay { background: var(--k-bg); background-image: radial-gradient(ellipse 120% 90% at 20% 0%, color-mix(in srgb, var(--k-blob-1) 35%, transparent), transparent 60%), radial-gradient(ellipse 120% 90% at 100% 100%, color-mix(in srgb, var(--k-blob-2) 35%, transparent), transparent 60%); }
+
+/* ── Glass: frosted white, thin bright edge, soft brand-tinted shadow ─────── */
+.kiosk-begin-btn, .k-opt-card, .numpad-key:not(.done), .osk-key:not(.osk-done), .k-cc-btn, .k-text-field, .end-message, .kiosk-waiting-detail, .camera-stage.is-fallback, .k-ghost-btn, .camera-confirm-retake, .k-skip-btn, .kiosk-reset-btn {
+  background: rgba(255, 255, 255, .5) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, .85) !important;
+  box-shadow:
+    0 8px 28px rgba(var(--k-accent-rgb), .10),
+    0 1px 2px rgba(13, 29, 58, .05),
+    inset 0 1px 0 rgba(255, 255, 255, .9) !important;
+}
+/* the round touch buttons: a little more glass and glow */
+.kiosk-begin-btn {
+  background: rgba(255, 255, 255, .46) !important;
+  box-shadow:
+    0 14px 44px rgba(var(--k-accent-rgb), .18),
+    inset 0 2px 0 rgba(255, 255, 255, .95),
+    inset 0 -10px 30px rgba(255, 255, 255, .35) !important;
+}
+.kiosk-begin-btn:hover { box-shadow: 0 18px 50px rgba(var(--k-accent-rgb), .26), inset 0 2px 0 rgba(255,255,255,.95) !important; }
+.kiosk-begin-btn::before { border-color: rgba(var(--k-accent-rgb), .28); }
+
+/* hovered / pressed glass picks up the brand colour */
+.k-opt-card:hover:not(:disabled), .k-ghost-btn:hover, .camera-confirm-retake:hover, .k-skip-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .72) !important;
+  border-color: rgba(var(--k-accent-rgb), .45) !important;
+}
+.k-opt-card:active:not(:disabled), .k-opt-card.is-pressed, .k-opt-card.is-pressed:hover,
+.numpad-key:not(.done):active:not(:disabled), .osk-key:not(.osk-done):active:not(:disabled), .osk-key.on {
+  background: rgba(var(--k-accent-rgb), .14) !important;
+  border-color: rgba(var(--k-accent-rgb), .55) !important;
+}
+.k-text-field:focus { border-color: rgba(var(--k-accent-rgb), .6) !important; box-shadow: 0 0 0 4px var(--k-accent-glow) !important; }
+.numpad-key.fn, .osk-key.fn { background: rgba(255, 255, 255, .3) !important; }
+
+/* the keyboard panel itself: clear glass */
+.osk { background: rgba(255, 255, 255, .28); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, .7); }
+
+/* main actions stay solid brand colour, with a faint glass sheen on top */
+.k-primary-btn, .camera-confirm-use, .end-session-btn, .id-capture-btn, .kiosk-idle-btn,
+.numpad-key.done, .osk-done {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 55%);
+  border-color: rgba(255, 255, 255, .25);
+}
+
+/* Option icon tile and brand mark follow the theme */
+.k-opt-icon { background: rgba(var(--k-accent-rgb), .10); color: var(--k-ink); }
+.k-opt-num { color: var(--k-accent); }
+.kiosk-brand-name strong { color: var(--k-accent-dark); }
+
+/* Touch hand and arcs follow the theme too */
+.touch-arc-in  { fill: var(--k-soft-1); }
+.touch-arc-out { fill: var(--k-soft-2); }
+.touch-hand    { fill: var(--k-ink); }
+
+/* ── Conversation button: round, filled with the brand colour ─────────────── */
+.history-toggle {
+  top: 14px; right: 16px;
+  width: clamp(52px, 6vh, 60px);
+  height: clamp(52px, 6vh, 60px);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .45);
+  background: var(--k-accent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .25), rgba(255, 255, 255, 0) 60%);
+  color: #FFFFFF;
+  box-shadow: 0 8px 24px rgba(var(--k-accent-rgb), .35), inset 0 1px 0 rgba(255, 255, 255, .4);
+  letter-spacing: 0;
+}
+.history-toggle svg { width: 52%; height: 52%; }
+.history-toggle .chat-dot { fill: var(--k-accent); }
+.history-toggle:hover { background-color: var(--k-accent-dark); color: #FFFFFF; border-color: rgba(255, 255, 255, .45); transform: translateY(-1px); }
+.history-toggle:active { transform: scale(.95); }
+.history-toggle:focus-visible { outline: 3px solid var(--k-accent-dark); outline-offset: 4px; }
+.history-toggle.is-open { z-index: 40; }
+
+/* the conversation panel: frosted glass */
+.history-drawer { background: rgba(255, 255, 255, .55); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%); border-left: 1px solid rgba(255, 255, 255, .8); }
+.kiosk-bg span { opacity: .72; }
+.kiosk-bg span:nth-child(3) { opacity: .55; }
+
+/* ── Ask staff for help: glass pill, bottom-left ──────────────────────────── */
+.kiosk-help-btn {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 22px 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .85);
+  background: rgba(255, 255, 255, .55);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 8px 24px rgba(var(--k-accent-rgb), .12), inset 0 1px 0 rgba(255, 255, 255, .9);
+  color: var(--k-accent-dark);
+  font-family: var(--k-font);
+  font-size: clamp(1rem, 1.7vw, 1.1rem);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease, transform 120ms ease;
+}
+.kiosk-help-btn svg { width: 24px; height: 24px; }
+.kiosk-help-btn:hover { background: rgba(255, 255, 255, .78); }
+.kiosk-help-btn:active { transform: scale(.97); }
+.kiosk-help-btn:focus-visible { outline: 3px solid var(--k-accent-dark); outline-offset: 4px; }
+
+/* the pop-up: same as "Still there?", with a bell instead of the countdown */
+.kiosk-help-overlay { z-index: 260; }
+.kiosk-help-overlay .kiosk-idle-sub { margin-top: -8px; max-width: 26ch; line-height: 1.45; }
+.kiosk-help-icon {
+  display: grid;
+  place-items: center;
+  width: clamp(80px, 14vw, 120px);
+  height: clamp(80px, 14vw, 120px);
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .25);
+  color: #FFFFFF;
+  box-shadow: 0 0 40px rgba(var(--k-accent-rgb), .4);
+  animation: idle-count-pulse 1.4s ease-in-out infinite;
+}
+.kiosk-help-icon svg { width: 46%; height: 46%; }
+.kiosk-help-overlay .kiosk-idle-btn { min-width: clamp(220px, 22vw, 300px); }
+
+/* ── New Session: same glass pill as "Ask staff for help", top-left ──────── */
+.kiosk-reset-btn {
+  top: 14px;
+  left: 16px;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 22px 0 16px;
+  border-radius: 999px;
+  color: var(--k-accent-dark);
+  font-size: clamp(1rem, 1.7vw, 1.1rem);
+  font-weight: 600;
+  letter-spacing: 0;
+  transition: background 150ms ease, transform 120ms ease;
+}
+.kiosk-reset-btn svg { width: 22px; height: 22px; }
+.kiosk-reset-btn:hover { background: rgba(255, 255, 255, .78) !important; color: var(--k-accent-dark); border-color: rgba(255, 255, 255, .85); }
+.kiosk-reset-btn:hover svg { transform: rotate(-40deg); }
+.kiosk-reset-btn svg { transition: transform 300ms ease; }
+.kiosk-reset-btn:active { transform: scale(.97); }
+.kiosk-reset-btn:focus-visible { outline: 3px solid var(--k-accent-dark); outline-offset: 4px; }
+
+/* ── Hospital name and date: top-left corner, left-aligned ───────────────── */
+.kiosk-brand {
+  align-items: flex-start;
+  text-align: left;
+  padding: clamp(14px, 2.2vh, 22px) 96px 0 clamp(18px, 2vw, 28px);
+}
+
+/* ── New Session: bottom-right corner (Ask staff for help is bottom-left) ─── */
+.kiosk-reset-btn { top: auto; left: auto; right: 16px; bottom: 16px; }
+
+/* ── Camera screen sits inside the kiosk area (not under the staff bar) ──── */
+.camera-overlay { position: absolute; }
+
+/* ── ID scan: same design as the face circle, in the shape of a card ──────── */
+.camera-guide:has(.id-halo) {
+  width: min(78%, 660px);
+  aspect-ratio: 85.6 / 54;
+}
+.id-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  border: 3px solid rgba(255, 255, 255, .7);
+  box-shadow: 0 0 0 200vmax rgba(232, 240, 248, .62);
+  overflow: hidden;
+  transition: border-color 250ms ease;
+}
+.id-halo.ok { border-color: var(--k-accent); }
+
+/* ── Camera stage: thin glass frame instead of a heavy white border ───────── */
+.camera-stage:not(.is-fallback) {
+  border: 1px solid rgba(255, 255, 255, .85);
+  box-shadow: 0 18px 50px rgba(var(--k-accent-rgb), .16), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.camera-sub.warn { color: var(--k-accent-dark); }
+
+/* no camera: a glass card with two buttons, stacked */
+.camera-stage.is-fallback { min-height: 0; padding: clamp(24px, 4vh, 36px); border-radius: 28px; }
+.camera-fallback { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+
+/* ── Waiting: the message sits on a glass card ───────────────────────────── */
+.kiosk-waiting {
+  padding: clamp(24px, 4vh, 36px) clamp(32px, 5vw, 56px);
+  border-radius: 28px;
+  background: rgba(255, 255, 255, .5);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, .85);
+  box-shadow: 0 10px 32px rgba(var(--k-accent-rgb), .10), inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+.kiosk-waiting-detail { box-shadow: none !important; }
+
+/* ── Something went wrong: glass card ────────────────────────────────────── */
+.error-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, 92vw);
+  padding: clamp(28px, 5vh, 44px) clamp(28px, 5vw, 52px);
+  border-radius: 28px;
+  text-align: center;
+  background: rgba(255, 255, 255, .5);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, .85);
+  box-shadow: 0 10px 32px rgba(var(--k-accent-rgb), .10), inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+.error-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(var(--k-accent-rgb), .10);
+  color: var(--k-accent-dark);
+  opacity: 1;
+  font-size: 0;
+}
+.error-icon svg { width: 34px; height: 34px; }
+.error-title { margin: 4px 0 0; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 600; color: var(--k-text); }
+.error-message { margin: 0 0 8px; font-size: clamp(1rem, 1.8vw, 1.15rem); max-width: 42ch; }
+
+/* One-choice screens: a picture, not a button (the kiosk moves on by itself).
+   Same glass as the touch circle, but smaller, no halo and no hover, so it doesn't invite a tap. */
+.ready-illus {
+  display: flex; align-items: center; justify-content: center;
+  width: clamp(120px, 17vw, 168px); height: clamp(120px, 17vw, 168px);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .42);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, .8);
+  box-shadow: 0 12px 36px rgba(var(--k-accent-rgb), .14), inset 0 2px 0 rgba(255, 255, 255, .95);
+  pointer-events: none;
+  animation: ready-illus-in 500ms ease both;
+}
+@keyframes ready-illus-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ready-illus { animation: none; } }

@@ -26,6 +26,17 @@ export default defineConfig(({ mode }) => {
         '/api': { target: apiBase, changeOrigin: true, secure: true },
         '/v1': { target: apiBase, changeOrigin: true, secure: true },
         '/v2': { target: convApiBase, changeOrigin: true, secure: true },
+        // Mirrors the /proxy/<env> rewrites in vercel.json
+        ...Object.fromEntries(Object.entries({
+          qa: 'https://qa-api.txtbox.in',
+          staging: 'https://api.txtbox.in',
+          aus: 'https://aus-api.sms-magic.com',
+          eu: 'https://eu.api.sms-magic.com',
+          us: 'https://api.sms-magic.com',
+        }).map(([env, target]) => [`/proxy/${env}`, {
+          target, changeOrigin: true, secure: true,
+          rewrite: (p: string) => p.replace(new RegExp(`^/proxy/${env}`), ''),
+        }])),
       }
     }
   }
