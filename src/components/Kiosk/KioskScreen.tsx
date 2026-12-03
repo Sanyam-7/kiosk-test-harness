@@ -50,6 +50,27 @@ import { isPhoneNode, maskPhone, isReadyPrompt, mentionsIdCard, READY_ID_TEXT, i
 import './Kiosk.css'
 
 
+// Debug helper: open DevTools console on the device and call window.__ttsDebug()
+;(window as typeof window & { __ttsDebug?: () => void }).__ttsDebug = () => {
+  const s = window.speechSynthesis
+  console.log('voices:', s?.getVoices().length, '| speaking:', s?.speaking, '| paused:', s?.paused)
+}
+
+function unlockAudio() {
+  try {
+    const a = new Audio()
+    a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+    a.play().catch(() => {})
+  } catch { /* ignore */ }
+  try {
+    if (window.speechSynthesis) {
+      const u = new SpeechSynthesisUtterance(' ')
+      u.volume = 0
+      window.speechSynthesis.speak(u)
+    }
+  } catch { /* ignore */ }
+}
+
 type Screen = 'welcome' | 'loading' | 'flow' | 'ended' | 'error'
 type HistoryItem = { role: 'bot' | 'user'; text: string; imageUrl?: string; fileMime?: string; fileName?: string }
 
@@ -252,6 +273,13 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     }
   }, [screen, resetIdleTimer, clearCountdown])
 
+  // ── Unlock audio on first user gesture (iOS/iPad autoplay policy) ───────
+  useEffect(() => {
+    const events = ['touchend', 'pointerup', 'click'] as const
+    events.forEach(e => window.addEventListener(e, unlockAudio, { once: true, passive: true }))
+    return () => events.forEach(e => window.removeEventListener(e, unlockAudio))
+  }, [])
+
   // ── Detect new bot messages when nodes change ────────────────────────────
   useEffect(() => {
     if (processedGenRef.current >= nodesGenRef.current) return
@@ -290,7 +318,6 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
 
     let cancelled = false
     let audioEl: HTMLAudioElement | null = null
-    let audioUrl: string | null = null
     let twTimer: ReturnType<typeof setTimeout> | null = null
 
     // Sentences fade up one after the other, starting at once; the voice catches up on its own
@@ -305,25 +332,57 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     }
     twTimer = setTimeout(next, 120)
 
+    const speakWithBrowser = () => {
+      if (cancelled) return
+      if (!window.speechSynthesis) return
+      const synth = window.speechSynthesis
+      synth.cancel()
+      // iOS drops an utterance spoken immediately after cancel() — wait 100ms
+      setTimeout(() => {
+        if (cancelled) return
+        const voices = synth.getVoices()
+        const best = voices.find(v => /samantha/i.test(v.name))
+          ?? voices.find(v => v.localService && /en[-_]US/i.test(v.lang))
+          ?? voices.find(v => /en/i.test(v.lang))
+        const utt = new SpeechSynthesisUtterance(currentBotText)
+        utt.rate = 0.95
+        utt.lang = best?.lang ?? 'en-US'
+        if (best) utt.voice = best
+        synth.speak(utt)
+        if (synth.paused) synth.resume()
+      }, 100)
+    }
+
+    // iOS/iPad and Safari cannot run Kokoro reliably — go straight to native speech
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
+    if (isIOS || isSafari) {
+      speakWithBrowser()
+      return () => {
+        cancelled = true
+        if (twTimer) clearTimeout(twTimer)
+        window.speechSynthesis?.cancel()
+      }
+    }
+
     makeSpeech(currentBotText).then(blob => {
       if (cancelled) return
       if (blob) {
-        audioUrl = URL.createObjectURL(blob)
-        audioEl = new Audio(audioUrl)
+        const url = URL.createObjectURL(blob)
+        audioEl = new Audio(url)
         audioEl.play().catch(() => {})
+        audioEl.onended = () => URL.revokeObjectURL(url)
         return
       }
-      window.speechSynthesis?.cancel()
-      const utt = new SpeechSynthesisUtterance(currentBotText)
-      utt.rate = 0.95
-      window.speechSynthesis?.speak(utt)
+      speakWithBrowser()
     })
 
     return () => {
       cancelled = true
       if (twTimer) clearTimeout(twTimer)
       audioEl?.pause()
-      if (audioUrl) URL.revokeObjectURL(audioUrl)
+      audioEl = null
       window.speechSynthesis?.cancel()
     }
   }, [currentBotText])
@@ -606,7 +665,7 @@ useEffect(() => {
           <div className="welcome-card">
             <h1 className="welcome-headline">Hello, welcome<br />to the hospital.</h1>
             <p className="welcome-sub">Touch the button below to begin your check-in.</p>
-            <button className="kiosk-begin-btn" onClick={startFlow} aria-label="Start check-in">
+            <button className="kiosk-begin-btn" onClick={() => { unlockAudio(); startFlow() }} aria-label="Start check-in">
               <TouchIcon />
             </button>
           </div>
