@@ -1,14 +1,21 @@
 // Vercel Edge Function — proxies text to ElevenLabs TTS stream.
 // API key lives only in server env (ELEVENLABS_API_KEY), never sent to the browser.
-// Caller must supply the shared secret in x-tts-secret (set TTS_SECRET in Vercel env vars).
+// Guard: requests must come from an allowed origin (your own domain).
+// Browser enforces Origin automatically and cannot be overridden by page JS.
 export const config = { runtime: 'edge' }
 
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 })
 
-  const secret = process.env.TTS_SECRET
-  if (secret && req.headers.get('x-tts-secret') !== secret) {
-    return new Response('Unauthorized', { status: 401 })
+  // ALLOWED_ORIGIN e.g. "https://your-app.vercel.app" — set in Vercel env vars.
+  // Multiple origins: comma-separated "https://a.com,https://b.com"
+  const allowedRaw = process.env.ALLOWED_ORIGIN ?? ''
+  if (allowedRaw) {
+    const origin = req.headers.get('origin') ?? ''
+    const allowed = allowedRaw.split(',').map(s => s.trim())
+    if (!allowed.includes(origin)) {
+      return new Response('Forbidden', { status: 403 })
+    }
   }
 
   let text: string
