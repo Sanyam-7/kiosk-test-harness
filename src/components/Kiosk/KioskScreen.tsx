@@ -206,7 +206,7 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
   const countdownInterval   = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const endResetTimer       = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const countdownRef        = useRef(0)
-  const autoSkippedRef      = useRef<string | null>(null)
+  const autoSkippedGenRef   = useRef(0)
 
   // ── Idle timer ───────────────────────────────────────────────────────────
   const clearCountdown = useCallback(() => {
@@ -235,7 +235,7 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     setEndText('')
     setWaiting(null)
     markIdReady(false)
-    autoSkippedRef.current = null
+    autoSkippedGenRef.current = 0
     setScreen('welcome')
   }, [clearCountdown, clearScan])
 
@@ -275,19 +275,6 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     }
   }, [screen, resetIdleTimer, clearCountdown])
 
-  // ── Auto-advance nodes with no message (e.g. webhook pass-through nodes) ─
-  useEffect(() => {
-    const botText = nodes.flatMap(n => n.messages.map(m => m.text)).filter(Boolean).join(' ')
-    if (botText) return
-    const waitNode = nodes.slice().reverse()
-      .find(n => n.type === 'question_text' || n.type === 'question_options')
-    if (!waitNode || autoSkippedRef.current === waitNode.node_id) return
-    autoSkippedRef.current = waitNode.node_id
-    const key = crypto.randomUUID()
-    idempotencyKey.current = key
-    sendAnswer({ type: 'text', value: '' }, key)
-  }, [nodes, sendAnswer])
-
   // ── Unlock audio on first user gesture (iOS/iPad autoplay policy) ───────
   useEffect(() => {
     const events = ['touchend', 'pointerup', 'click'] as const
@@ -306,9 +293,10 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
       // Ready screen + ID scan are one step: short ready wording, then no second ID instruction screen
       if (nodes.some(n => isReadyPrompt(n) && mentionsIdCard(n))) botText = READY_ID_TEXT
       else if (isIdReady() && nodes.some(n => n.type === 'question_capture' && n.input?.capture_type === 'id')) botText = ''
+      const hasRealText = nodes.some(n => n.messages?.some(m => m.text?.trim()))
       if (botText) setCurrentBotText(botText)
-      else if (nodes.some(n => (n.type === 'question_text' || n.type === 'question_options') && !n.messages?.length)) {
-        // Webhook wait node — show spinner, block input (polling effect handles advancing)
+      else if (!hasRealText && nodes.some(n => n.type === 'question_text')) {
+        // Webhook pass-through — show spinner, block input until auto-skip advances
         setWaiting({ title: 'One moment…' })
         setTypewriterDone(false)
       } else { setWaiting(null); setTypewriterDone(true) }
@@ -509,7 +497,7 @@ useEffect(() => {
         expires_at: envelope.expires_at,
       })
       firstMessageRef.current = true
-      autoSkippedRef.current = null
+      autoSkippedGenRef.current = 0
       nodesGenRef.current++
       setNodes(envelope.nodes)
       setScreen('flow')
@@ -591,6 +579,20 @@ useEffect(() => {
       setSubmitting(false)
     }
   }, [triggerEnded, clearScan])
+
+  // ── Auto-advance question_text nodes with no real message (webhook pass-through) ──
+  useEffect(() => {
+    if (submitting) return
+    const hasRealText = nodes.some(n => n.messages?.some(m => m.text?.trim()))
+    if (hasRealText) return
+    const waitNode = nodes.slice().reverse().find(n => n.type === 'question_text')
+    if (!waitNode) return
+    if (autoSkippedGenRef.current >= nodesGenRef.current) return
+    autoSkippedGenRef.current = nodesGenRef.current
+    const key = crypto.randomUUID()
+    idempotencyKey.current = key
+    sendAnswer({ type: 'text', value: '' }, key)
+  }, [nodes, submitting, sendAnswer])
 
   // ── Session moved on without a tap here (file uploaded from the phone) ─────
   const onAdvance = useCallback((env: SessionEnvelope) => {
@@ -723,7 +725,7 @@ useEffect(() => {
           {/* The answer area takes its place under the question straight away (so the question
               doesn't jump), and fades in once the message has finished */}
           {activeInputNode && !pendingFinal && (currentBotText || typewriterDone) &&
-           (activeInputNode.type === 'question_capture' || (activeInputNode.messages?.length ?? 0) > 0) && (
+           (activeInputNode.type === 'question_capture' || activeInputNode.messages?.some(m => m.text?.trim())) && (
             <div className={`kiosk-answer${typewriterDone ? ' is-in' : ''}`} aria-hidden={!typewriterDone}>
               <NodeRenderer
                 node={activeInputNode}
