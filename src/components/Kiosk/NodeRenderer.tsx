@@ -622,19 +622,32 @@ function TextInput({ node, onAnswer, disabled }: Props) {
   )
 }
 
-// ── Single-option: auto-submits after 2.5 s (needs its own component for hooks) ──
+// ── Single-option: auto-submits after 2.5 s, styled as a full-width option card ──
 function SingleOptionInput({ node, onAnswer, disabled }: Props) {
   const opt = node.input!.options![0]
   const submit = useCallback(() => onAnswer({ type: 'option', option_id: opt.id, label: opt.label }), [opt.id, opt.label, onAnswer])
   useEffect(() => {
     if (disabled) return
-    const t = setTimeout(submit, 2500)
+    const t = setTimeout(submit, 4500)
     return () => clearTimeout(t)
   }, [submit, disabled])
   return (
     <div className="kiosk-options-wrap">
       {node.error && <p className="k-node-error">{node.error.message}</p>}
-      <button className="k-single-opt" onClick={submit} disabled={disabled}>{opt.label}</button>
+      <div className="k-single-opt-wrap">
+        <button
+          className="k-opt-card"
+          onClick={submit}
+          disabled={disabled}
+          style={{ '--delay': '120ms' } as React.CSSProperties}
+        >
+          <OptionIcon label={opt.label} />
+          <span className="k-opt-text">
+            <span className="k-opt-label">{opt.label}</span>
+            {opt.description && <span className="k-opt-desc">{opt.description}</span>}
+          </span>
+        </button>
+      </div>
     </div>
   )
 }

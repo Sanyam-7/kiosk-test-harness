@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -18,6 +19,50 @@ export default defineConfig(({ mode }) => {
             return path.resolve(process.cwd(), 'src/api.demo.ts')
           }
           return null
+        },
+      },
+      // Local dev: serve /api/tts before the proxy catches /api/*
+      {
+        name: 'tts-dev',
+        configureServer(server) {
+          server.middlewares.use('/api/tts', (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+            if (req.method !== 'POST') { next(); return }
+            const apiKey = env.ELEVENLABS_API_KEY
+            const voiceId = env.ELEVENLABS_VOICE_ID
+            const model = env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5'
+            if (!apiKey || !voiceId) {
+              res.writeHead(503, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ error: 'Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID in .env' }))
+              return
+            }
+            let body = ''
+            req.on('data', (chunk: Buffer) => { body += chunk.toString() })
+            req.on('end', () => {
+              void (async () => {
+                try {
+                  const { text } = JSON.parse(body) as { text?: string }
+                  if (!text?.trim()) { res.writeHead(400); res.end(); return }
+                  const upstream = await fetch(
+                    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream`,
+                    {
+                      method: 'POST',
+                      headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ text: text.trim(), model_id: model, voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
+                    }
+                  )
+                  if (!upstream.ok || !upstream.body) { res.writeHead(502); res.end(); return }
+                  res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' })
+                  const reader = upstream.body.getReader()
+                  const pump = (): Promise<void> => reader.read().then(({ done, value }) => {
+                    if (done) { res.end(); return }
+                    res.write(value)
+                    return pump()
+                  })
+                  await pump()
+                } catch { res.writeHead(500); res.end() }
+              })()
+            })
+          })
         },
       },
     ],

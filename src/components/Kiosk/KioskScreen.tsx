@@ -1,46 +1,30 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 
-// ── Kokoro voice (browser-local, no API calls) ──────────────────────────────
-// Runs in a background worker: making the audio used to freeze the page for seconds.
-// ponytail: simple blob cache, unbounded — clear on page reload, fine for kiosk use
-const _audioCache = new Map<string, Blob>()
-let _ttsWorker: Worker | null = null
-let _ttsBroken = false
-let _ttsSeq = 0
-const _ttsWaiting = new Map<number, (blob: Blob | null) => void>()
+// ── ElevenLabs TTS (via /api/tts server route — API key never touches the browser) ──
+// ponytail: LRU-ish blob cache, max 100 entries, page-reload clears it
+const _elCache = new Map<string, Blob>()
+// Module-level ref so resetToWelcome can kill audio immediately (before React cleanup)
+let _activeAudio: HTMLAudioElement | null = null
 
-function ttsWorker(): Worker | null {
-  if (_ttsBroken) return null
-  if (!_ttsWorker) {
-    try {
-      _ttsWorker = new Worker(new URL('./tts.worker.ts', import.meta.url), { type: 'module' })
-      _ttsWorker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; blob?: Blob }>) => {
-        _ttsWaiting.get(e.data.id)?.(e.data.ok ? e.data.blob ?? null : null)
-        _ttsWaiting.delete(e.data.id)
-        if (!e.data.ok) _ttsBroken = true
-      }
-      _ttsWorker.onerror = () => {
-        _ttsBroken = true
-        _ttsWaiting.forEach(done => done(null))
-        _ttsWaiting.clear()
-      }
-    } catch { _ttsBroken = true; return null }
+async function fetchTTS(text: string, signal: AbortSignal): Promise<Blob | null> {
+  if (!text.trim()) return null
+  if (_elCache.has(text)) return _elCache.get(text)!
+  try {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal,
+    })
+    if (!res.ok) return null
+    const blob = await res.blob()
+    if (_elCache.size >= 100) _elCache.delete(_elCache.keys().next().value!)
+    _elCache.set(text, blob)
+    return blob
+  } catch {
+    return null
   }
-  return _ttsWorker
 }
-
-// Audio for the text, or null when the voice can't be made (then the browser's own voice is used)
-function makeSpeech(text?: string): Promise<Blob | null> {
-  if (text && _audioCache.has(text)) return Promise.resolve(_audioCache.get(text)!)
-  const w = ttsWorker()
-  if (!w) return Promise.resolve(null)
-  const id = ++_ttsSeq
-  return new Promise(resolve => {
-    _ttsWaiting.set(id, blob => { if (blob && text) _audioCache.set(text, blob); resolve(blob) })
-    w.postMessage({ id, text })
-  })
-}
-const getKokoroTts = () => makeSpeech()
 
 import * as api from '../../api'
 import { storage } from '../../storage'
@@ -74,8 +58,6 @@ function unlockAudio() {
 type Screen = 'welcome' | 'loading' | 'flow' | 'ended' | 'error'
 type HistoryItem = { role: 'bot' | 'user'; text: string; imageUrl?: string; fileMime?: string; fileName?: string }
 
-// Shown on the Thank-you page until the flow sends the real token and counter
-const SAMPLE_TOKEN = { number: 'A-03', counter: 'Counter 5' }
 
 const IDLE_TIMEOUT_MS  = 150_000
 const COUNTDOWN_START  = 30
@@ -143,14 +125,20 @@ function BrandHeader() {
   )
 }
 
-// The message is shown sentence by sentence; each fades up after the one before
-function splitSentences(text: string): string[] {
-  return (text.match(/[^.!?]+[.!?]+["”')\]]*\s*|[^.!?]+$/g) ?? [text]).map(s => s.trim()).filter(Boolean)
+// Extract token number (and optional counter) from the bot's end message.
+// Matches "your token number is A-03" / "token is #B-12" / "counter 5".
+function extractToken(text: string): { number: string; counter?: string } | null {
+  const m = text.match(/token\s+(?:number|no\.?)?\s*(?:is\s+)?#?([A-Z0-9][-A-Z0-9]*)/i)
+  if (!m) return null
+  const cm = text.match(/counter\s+#?(\w+)/i)
+  return { number: m[1], counter: cm?.[1] }
 }
-// Roughly the time it takes to read (and hear) a sentence before the next one comes in
-function sentenceDelay(s: string): number {
-  const words = s.split(/\s+/).length
-  return Math.min(2400, Math.max(700, words * 260))
+
+// Split text into words, keeping '\n' as a marker for line breaks
+function splitWords(text: string): string[] {
+  return text.split(/(\n)/).flatMap(part =>
+    part === '\n' ? ['\n'] : part.split(/\s+/).filter(Boolean)
+  )
 }
 
 function answerText(a: AnswerPayload): string {
@@ -228,6 +216,8 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     setNodes([])
     setHistory(h => { h.forEach(i => i.imageUrl && URL.revokeObjectURL(i.imageUrl)); return [] })
     storage.clearHistory()
+    _activeAudio?.pause(); _activeAudio = null
+    window.speechSynthesis?.cancel()
     setCurrentBotText('')
     setShownCount(0)
     setTypewriterDone(true)
@@ -317,7 +307,7 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
   }, [nodes])
   useEffect(() => () => clearTimeout(scanFinishTimer.current), [])
 
-  // ── Word-by-word reveal + Kokoro TTS (synced) ─────────────────────────────────────
+  // ── Sentence reveal + ElevenLabs TTS ─────────────────────────────────────
   useEffect(() => {
     if (!currentBotText) return
     setShownCount(0)
@@ -326,18 +316,27 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     let cancelled = false
     let audioEl: HTMLAudioElement | null = null
     let twTimer: ReturnType<typeof setTimeout> | null = null
+    let revealStarted = false
 
-    // Sentences fade up one after the other, starting at once; the voice catches up on its own
-    const sentences = splitSentences(currentBotText)
-    let i = 0
-    const next = () => {
-      if (cancelled) return
-      i++
-      setShownCount(i)
-      if (i >= sentences.length) { setTypewriterDone(true); return }
-      twTimer = setTimeout(next, sentenceDelay(sentences[i - 1]))
+    const words = splitWords(currentBotText)
+
+    // Text reveal starts only when audio begins (onplaying), so text and voice are synced.
+    // msPerWord derived from audio duration so words appear at the same rate as TTS speaks.
+    // Called once; subsequent calls are no-ops.
+    const startReveal = (msPerWord = 350) => {
+      if (revealStarted) return
+      revealStarted = true
+      let i = 0
+      const next = () => {
+        if (cancelled) return
+        i++
+        setShownCount(i)
+        if (i >= words.length) { setTypewriterDone(true); return }
+        // newline markers are instant; words appear paced to TTS duration
+        twTimer = setTimeout(next, words[i] === '\n' ? 0 : msPerWord)
+      }
+      twTimer = setTimeout(next, 50)
     }
-    twTimer = setTimeout(next, 120)
 
     const speakWithBrowser = () => {
       if (cancelled) return
@@ -360,36 +359,40 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
       }, 100)
     }
 
-    // iOS/iPad and Safari cannot run Kokoro reliably — go straight to native speech
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
-    if (isIOS || isSafari) {
-      speakWithBrowser()
-      return () => {
-        cancelled = true
-        if (twTimer) clearTimeout(twTimer)
-        window.speechSynthesis?.cancel()
-      }
-    }
+    const ac = new AbortController()
+    // 6s timeout: abort fetch and start reveal anyway so the user isn't stuck
+    const timeoutId = setTimeout(() => { ac.abort(); startReveal() }, 6000)
 
-    makeSpeech(currentBotText).then(blob => {
+    fetchTTS(currentBotText, ac.signal).then(blob => {
+      clearTimeout(timeoutId)
       if (cancelled) return
       if (blob) {
         const url = URL.createObjectURL(blob)
         audioEl = new Audio(url)
-        audioEl.play().catch(() => {})
-        audioEl.onended = () => URL.revokeObjectURL(url)
+        _activeAudio = audioEl
+        audioEl.onplaying = () => {
+          // pace words to match TTS: total duration / word count
+          const dur = audioEl!.duration
+          const wordCount = words.filter(w => w !== '\n').length
+          const msPerWord = dur > 0 && wordCount > 0 ? (dur * 1000) / wordCount : 350
+          startReveal(msPerWord)
+        }
+        audioEl.play().catch(() => { speakWithBrowser(); startReveal() })
+        audioEl.onended = () => { URL.revokeObjectURL(url); _activeAudio = null }
         return
       }
       speakWithBrowser()
+      startReveal()
     })
 
     return () => {
       cancelled = true
+      clearTimeout(timeoutId)
+      ac.abort()
       if (twTimer) clearTimeout(twTimer)
       audioEl?.pause()
       audioEl = null
+      _activeAudio = null
       window.speechSynthesis?.cancel()
     }
   }, [currentBotText])
@@ -438,13 +441,6 @@ useEffect(() => {
     return () => clearTimeout(t)
   }
 }, [typewriterDone, pendingFinal, triggerEnded])
-
-  // ── Pre-warm Kokoro on mount so model is ready before first bot message ──
-  // (once, after the welcome screen has drawn, so the download doesn't compete with the page itself)
-  useEffect(() => {
-    const t = setTimeout(getKokoroTts, 800)
-    return () => clearTimeout(t)
-  }, [])
 
   // ── On mount: restore session ────────────────────────────────────────────
   useEffect(() => {
@@ -707,11 +703,11 @@ useEffect(() => {
             {currentBotText && (
               <div className="typewriter-wrap">
                 <p className="typewriter-text" aria-label={currentBotText}>
-                  {splitSentences(currentBotText).map((s, i) => (
-                    <span key={i} aria-hidden="true">
-                      <span className={`tw-sentence${i < shownCount ? ' is-in' : ''}`}>{s}</span>{' '}
-                    </span>
-                  ))}
+                  {splitWords(currentBotText).map((w, i) =>
+                    w === '\n'
+                      ? <br key={i} />
+                      : <span key={i} className={`tw-word${i < shownCount ? ' is-in' : ''}`}>{w}{' '}</span>
+                  )}
                 </p>
               </div>
             )}
@@ -750,14 +746,18 @@ useEffect(() => {
           </div>
           <div className="end-message">
             <p className="end-message-text">{endText || 'Your check-in is complete.'}</p>
-            {/* Placeholder until the flow sends a real token: skipped when the message already gives one */}
-            {!/\btoken\b/i.test(endText) && (
-              <div className="end-token">
-                <span className="end-token-label">Your token number</span>
-                <span className="end-token-num">{SAMPLE_TOKEN.number}</span>
-                <span className="end-token-where">Please head to <strong>{SAMPLE_TOKEN.counter}</strong></span>
-              </div>
-            )}
+            {/* Token card: extracted from the flow message if present */}
+            {(() => {
+              const tok = extractToken(endText)
+              if (!tok) return null
+              return (
+                <div className="end-token">
+                  <span className="end-token-label">Your token number</span>
+                  <span className="end-token-num">{tok.number}</span>
+                  {tok.counter && <span className="end-token-where">Please head to <strong>Counter {tok.counter}</strong></span>}
+                </div>
+              )
+            })()}
           </div>
           {/* The countdown lives in the button: the number counts down and the lighter band drains away */}
           <button
