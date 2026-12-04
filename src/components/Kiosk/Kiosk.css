@@ -2004,3 +2004,29 @@
 }
 @keyframes ready-illus-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ready-illus { animation: none; } }
+
+/* ── Choices are rounded buttons (pill shape), with round icons to match ── */
+.k-opt-card {
+  border-radius: 999px;
+  padding-left: clamp(26px, 3vw, 40px);
+  padding-right: clamp(30px, 3.4vw, 46px);
+}
+.k-opt-icon,
+.k-options-grid:not(.k-options-list) .k-opt-icon { border-radius: 50%; }
+
+/* ── ID scan: the camera picture is a round button the patient taps ── */
+.ready-illus.is-btn {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+.ready-illus.is-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .62); }
+.ready-illus.is-btn:active:not(:disabled) { transform: scale(.96); background: rgba(var(--k-accent-rgb), .14); }
+.ready-illus.is-btn:focus-visible { outline: 3px solid var(--k-accent-dark); outline-offset: 6px; }
+.ready-illus:not(.is-btn) { cursor: default; }
+
+/* ── One-answer steps: a small loader under the message instead of an "Okay" button ── */
+.auto-step-spin { display: block; margin: clamp(8px, 2vh, 20px) auto 0; }

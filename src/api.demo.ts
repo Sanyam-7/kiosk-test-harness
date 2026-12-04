@@ -80,6 +80,12 @@ const STEPS: SessionNode[][] = [
     messages: [{ text: 'If you have a referral letter or an old prescription, please upload it.' }],
     input: { capture_type: 'file', accepted_types: ['image/*', 'application/pdf'], max_file_size_mb: 10 },
   }],
+  // Same wording as the live US flow: one "Okay" option, which the kiosk answers by itself
+  [{
+    schema_version: 1, node_id: 'q_enrolled', type: 'question_options', is_final: false,
+    messages: [{ text: 'Thank you, we have enrolled you, please wait while we get you a token number.' }],
+    input: { options: [{ id: 'ok', label: 'Okay', description: null }] },
+  }],
   [{
     schema_version: 1, node_id: 'end', type: 'end', is_final: true,
     messages: [{ text: "You're registered successfully." }],

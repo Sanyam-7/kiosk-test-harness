@@ -3,7 +3,7 @@ import type { SessionNode, SessionEnvelope } from '../../types'
 import * as api from '../../api'
 import { storage } from '../../storage'
 import { ENV_CONFIGS, getActiveEnv } from '../../config'
-import { isPhoneNode, isNumericNode, isReadyPrompt, mentionsIdCard, ACCEPTED_IDS, markIdReady, isIdReady, formatPhone, PHONE_MAX_DIGITS, COUNTRIES, defaultCountry, type Country } from './phone'
+import { isPhoneNode, isNumericNode, formatPhone, PHONE_MAX_DIGITS, COUNTRIES, defaultCountry, type Country } from './phone'
 import { OptionIcon } from './optionIcons'
 
 import { QRCode, QRErrorCorrectLevel } from '../../vendor/qrcode.js'
@@ -347,10 +347,8 @@ interface Props {
   shown?: boolean
 }
 
-// ── One-choice screens ("ready", "okay", a single option, open the camera) ──────
-// They have no button: the screen stays up long enough to read, then moves on by itself.
-const AUTO_ADVANCE_MS   = 4000
-const READY_ID_WAIT_MS  = 6000   // a little longer: time to take the ID card out
+// ── Face scan: no tap needed, the camera opens by itself once the question has been read ──
+// ("Say ready" and single "Okay" steps are answered by KioskScreen and never reach here.)
 const CAMERA_OPEN_MS    = 3000
 function useAutoAdvance(active: boolean, delayMs: number, go: () => void) {
   const goRef = useRef(go)
@@ -467,40 +465,6 @@ function NumberPad({ onKey, withDone, doneDisabled, disabled }: {
             {k === 'back' ? <BackIcon /> : k === 'done' ? 'Enter' : k}
           </button>
         ))}
-    </div>
-  )
-}
-
-// ── "Say ready" questions: one big round button, like the touch button on the welcome screen ──
-function IdCardIcon() {
-  return (
-    <span className="ready-icon" aria-hidden="true">
-      <svg viewBox="2.5 3.5 20 17" fill="none">
-        <path className="ready-card" d="M3.5 7V17C3.5 18.1046 4.39543 19 5.5 19H19.5C20.6046 19 21.5 18.1046 21.5 17V7C21.5 5.89543 20.6046 5 19.5 5H5.5C4.39543 5 3.5 5.89543 3.5 7Z" />
-        <path className="ready-line" d="M15.5 10H18.5" />
-        <path className="ready-line ready-line-2" d="M15.5 13H18.5" />
-        <path className="ready-card" d="M11.5 10C11.5 11.1046 10.6046 12 9.5 12C8.39543 12 7.5 11.1046 7.5 10C7.5 8.89543 8.39543 8 9.5 8C10.0304 8 10.5391 8.21071 10.9142 8.58579C11.2893 8.96086 11.5 9.46957 11.5 10Z" />
-        <path className="ready-card" d="M5.5 16C8.283 12.863 11.552 13.849 13.5 16" />
-      </svg>
-    </span>
-  )
-}
-
-function ReadyInput({ node, onAnswer, disabled, shown }: Props) {
-  const idCard = mentionsIdCard(node)
-  // No button: answer "ready" by itself once the patient has had time to read (and get the card out)
-  useAutoAdvance(!!shown && !disabled, idCard ? READY_ID_WAIT_MS : AUTO_ADVANCE_MS, () => {
-    markIdReady(idCard)
-    onAnswer({ type: 'text', value: 'ready' })
-  })
-  if (!idCard) return node.error ? <p className="k-node-error">{node.error.message}</p> : null
-  return (
-    <div className="kiosk-input-bar ready-bar">
-      {node.error && <p className="k-node-error">{node.error.message}</p>}
-      <div className="ready-illus" aria-hidden="true"><IdCardIcon /></div>
-      <p className="ready-caption" aria-label={`ID cards you can use: ${ACCEPTED_IDS.join(', ')}`}>
-        {ACCEPTED_IDS.join('  |  ')}
-      </p>
     </div>
   )
 }
@@ -623,7 +587,7 @@ function TextInput({ node, onAnswer, disabled }: Props) {
 }
 
 // ── question_options ─────────────────────────────────────────────────────────
-function OptionsInput({ node, onAnswer, disabled, shown }: Props) {
+function OptionsInput({ node, onAnswer, disabled }: Props) {
   const options = node.input?.options ?? []
   // All options on one screen, no pages: two columns, three when there are more than 12.
   // With more than 5 options the cards get slightly shorter.
@@ -637,15 +601,6 @@ function OptionsInput({ node, onAnswer, disabled, shown }: Props) {
     if (pressedId) return
     setPressedId(opt.id)
     setTimeout(() => onAnswer({ type: 'option', option_id: opt.id, label: opt.label }), 220)
-  }
-
-  // Only one answer to give ("Continue", "Okay"…): no button, it is chosen by itself after a moment
-  useAutoAdvance(!!shown && !disabled && options.length === 1, AUTO_ADVANCE_MS, () => {
-    const opt = options[0]
-    onAnswer({ type: 'option', option_id: opt.id, label: opt.label })
-  })
-  if (options.length === 1) {
-    return node.error ? <p className="k-node-error">{node.error.message}</p> : null
   }
 
   return (
@@ -958,14 +913,9 @@ function CaptureInput({ node, onAnswer, disabled, shown }: Props) {
     }
   }, [initialGuidance])
 
-  // The patient already tapped Ready on the previous screen: open the camera straight away
-  useEffect(() => {
-    if (isIdCapture && isIdReady()) { markIdReady(false); startCamera() }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // No tap needed: once the question has been read out, the camera opens by itself
-  useAutoAdvance(!!shown && phase === 'consent' && !disabled, CAMERA_OPEN_MS, startCamera)
+  // Face: no tap needed, the camera opens by itself once the question has been read out.
+  // ID card: the patient taps the camera button when the card is in hand.
+  useAutoAdvance(!!shown && !isIdCapture && phase === 'consent' && !disabled, CAMERA_OPEN_MS, startCamera)
 
   const retake = useCallback(() => {
     if (capturedUrl) URL.revokeObjectURL(capturedUrl)
@@ -1103,17 +1053,27 @@ function CaptureInput({ node, onAnswer, disabled, shown }: Props) {
     return (
       <div className="kiosk-input-bar ready-bar">
         {node.error && <p className="k-node-error">{node.error.message}</p>}
-        {/* Picture only: the camera opens by itself after a few seconds */}
-        <div className="ready-illus" aria-hidden="true">
-          <span className="ready-icon">
+        {/* ID card: a round camera button to tap. Face: picture only, the camera opens by itself */}
+        <button
+          type="button"
+          className={`ready-illus${isIdCapture ? ' is-btn' : ''}`}
+          onClick={isIdCapture ? startCamera : undefined}
+          disabled={disabled}
+          tabIndex={isIdCapture ? 0 : -1}
+          aria-hidden={!isIdCapture}
+          aria-label="Open camera"
+        >
+          <span className="ready-icon" aria-hidden="true">
             <svg viewBox="1.25 2.25 21.5 19.5" fill="none">
               <circle className="ready-line" cx="12" cy="13" r="3" />
               <path className="ready-card" d="M2 13.3636C2 10.2994 2 8.76721 2.74902 7.6666C3.07328 7.19014 3.48995 6.78104 3.97524 6.46268C4.69555 5.99013 5.59733 5.82123 6.978 5.76086C7.63685 5.76086 8.20412 5.27068 8.33333 4.63636C8.52715 3.68489 9.37805 3 10.3663 3H13.6337C14.6219 3 15.4728 3.68489 15.6667 4.63636C15.7959 5.27068 16.3631 5.76086 17.022 5.76086C18.4027 5.82123 19.3044 5.99013 20.0248 6.46268C20.51 6.78104 20.9267 7.19014 21.251 7.6666C22 8.76721 22 10.2994 22 13.3636C22 16.4279 22 17.9601 21.251 19.0607C20.9267 19.5371 20.51 19.9462 20.0248 20.2646C18.9038 21 17.3433 21 14.2222 21H9.77778C6.65675 21 5.09624 21 3.97524 20.2646C3.48995 19.9462 3.07328 19.5371 2.74902 19.0607C2.53746 18.7498 2.38566 18.4045 2.27673 18" />
               <path className="ready-line ready-line-2" d="M19 10H18" />
             </svg>
           </span>
-        </div>
-        <p className="ready-caption" role="status">The camera will open in a moment</p>
+        </button>
+        <p className="ready-caption" role="status">
+          {isIdCapture ? 'To scan please open camera' : 'The camera will open in a moment'}
+        </p>
       </div>
     )
   }
@@ -1328,13 +1288,12 @@ export default function NodeRenderer({ node, onAnswer, disabled, onAdvance, show
       if (inbound_type === 'single_select' && options?.length) {
         const textOnAnswer = (a: AnswerPayload) =>
           onAnswer(a.type === 'option' ? { type: 'text', value: a.label ?? a.option_id } : a)
-        return <OptionsInput node={node} onAnswer={textOnAnswer} disabled={disabled} shown={shown} />
+        return <OptionsInput node={node} onAnswer={textOnAnswer} disabled={disabled} />
       }
-      if (isReadyPrompt(node)) return <ReadyInput node={node} onAnswer={onAnswer} disabled={disabled} shown={shown} />
       return <TextInput node={node} onAnswer={onAnswer} disabled={disabled} />
     }
     case 'question_options':
-      return <OptionsInput node={node} onAnswer={onAnswer} disabled={disabled} shown={shown} />
+      return <OptionsInput node={node} onAnswer={onAnswer} disabled={disabled} />
     case 'question_capture': {
       const ct = node.input?.capture_type
       if (!ct || ct === 'file') {

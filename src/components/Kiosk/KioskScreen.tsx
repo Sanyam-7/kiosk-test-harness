@@ -46,7 +46,7 @@ import * as api from '../../api'
 import { storage } from '../../storage'
 import type { SessionNode, SessionEnvelope, RequestLog } from '../../types'
 import NodeRenderer, { FaceScanLoader, type AnswerPayload } from './NodeRenderer'
-import { isPhoneNode, maskPhone, isReadyPrompt, mentionsIdCard, READY_ID_TEXT, isIdReady, markIdReady } from './phone'
+import { isPhoneNode, maskPhone, isReadyPrompt, isReadyText } from './phone'
 import './Kiosk.css'
 
 
@@ -80,7 +80,31 @@ function waitingText(a: AnswerPayload, node: SessionNode | null): { title: strin
   if (a.type === 'option') return { title: 'Got it', detail: a.label ?? undefined }
   if (node?.input?.inbound_type === 'otp') return { title: 'Checking your code…' }
   if (node && isPhoneNode(node)) return { title: 'Checking your number…', detail: maskPhone(a.value) }
-  return { title: 'Thank you — one moment…' }
+  return { title: ONE_MOMENT }
+}
+const ONE_MOMENT = 'One moment please'
+
+// Steps with only one possible answer ("Say ready…", a single "Okay" option) are answered by the
+// kiosk itself: the patient reads the message, then sees a loader instead of a button.
+const READY_ANSWER_MS = 1200   // "Thank you, your number is verified." then straight on
+const ACK_ANSWER_MS   = 3000   // "…please wait while we get you a token number." with a loader
+function autoAnswerFor(node: SessionNode | null, nodes: SessionNode[]): { answer: AnswerPayload; delayMs: number } | null {
+  if (!node || node.error) return null   // the server didn't accept it: don't keep answering in a loop
+  const opts = node.input?.options ?? []
+  const asOptions = node.type === 'question_options' || (node.type === 'question_text' && node.input?.inbound_type === 'single_select' && opts.length > 0)
+  if (asOptions) {
+    if (opts.length !== 1) return null
+    const o = opts[0]
+    // A question_text with options takes the label as text, the same way NodeRenderer sends it
+    const answer: AnswerPayload = node.type === 'question_options'
+      ? { type: 'option', option_id: o.id, label: o.label }
+      : { type: 'text', value: o.label }
+    return { answer, delayMs: ACK_ANSWER_MS }
+  }
+  if (node.type === 'question_text' && node.input?.inbound_type !== 'otp' && nodes.some(isReadyPrompt)) {
+    return { answer: { type: 'text', value: 'ready' }, delayMs: READY_ANSWER_MS }
+  }
+  return null
 }
 
 function WaitingCard({ title, detail }: { title: string; detail?: string }) {
@@ -212,7 +236,6 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
     setPendingFinal(false)
     setEndText('')
     setWaiting(null)
-    markIdReady(false)
     setScreen('welcome')
   }, [clearCountdown, clearScan])
 
@@ -260,9 +283,8 @@ export default function KioskScreen({ logs: _logs }: { logs: RequestLog[] }) {
       if (!nodes.length) return
       let botText = nodes.flatMap(n => n.messages.map(m => m.text)).filter(Boolean).join(' ')
       if (firstMessageRef.current) { firstMessageRef.current = false; botText = dropGreeting(botText) }
-      // Ready screen + ID scan are one step: short ready wording, then no second ID instruction screen
-      if (nodes.some(n => isReadyPrompt(n) && mentionsIdCard(n))) botText = READY_ID_TEXT
-      else if (isIdReady() && nodes.some(n => n.type === 'question_capture' && n.input?.capture_type === 'id')) botText = ''
+      // "Say ready when…" is answered by the kiosk, so that sentence is not shown or read out
+      if (nodes.some(isReadyPrompt)) botText = splitSentences(botText).filter(s => !isReadyText(s)).join(' ')
       if (botText) setCurrentBotText(botText)
       else { setWaiting(null); setTypewriterDone(true) }
       if (nodes.some(n => n.type === 'end')) setPendingFinal(true)
@@ -561,6 +583,19 @@ useEffect(() => {
     sendAnswer(answer, idempotencyKey.current)
   }, [currentBotText, sendAnswer, activeInputNode])
 
+  // One-answer steps: once the message has been shown, answer for the patient after a short wait
+  const autoStep = screen === 'flow' && !pendingFinal ? autoAnswerFor(activeInputNode, nodes) : null
+  const autoStepRef = useRef(autoStep)
+  autoStepRef.current = autoStep
+  const autoStepKey = autoStep ? `${nodesGenRef.current}` : ''
+  useEffect(() => {
+    if (!autoStepKey || !typewriterDone || submitting) return
+    const step = autoStepRef.current
+    if (!step) return
+    const t = setTimeout(() => onAnswer(step.answer), step.delayMs)
+    return () => clearTimeout(t)
+  }, [autoStepKey, typewriterDone, submitting, onAnswer])
+
   const isIdle = countdown !== null && screen === 'flow'
 
   // ── Render ───────────────────────────────────────────────────────────────
@@ -636,14 +671,25 @@ useEffect(() => {
             )}
             {!currentBotText && scanPhotoUrl && <FaceScanLoader photoUrl={scanPhotoUrl} done={scanDone} />}
             {!currentBotText && !scanPhotoUrl && (waiting || submitting) && (
-              <WaitingCard {...(waiting ?? { title: 'One moment…' })} />
+              <WaitingCard {...(waiting ?? { title: ONE_MOMENT })} />
+            )}
+            {/* One-answer step with nothing left to read: straight to the loader */}
+            {!currentBotText && !scanPhotoUrl && !waiting && !submitting && autoStep && (
+              <WaitingCard title={ONE_MOMENT} />
             )}
           </div>
+
+          {/* One-answer step ("Okay"): a small loader under the message instead of a button */}
+          {autoStep && currentBotText && (
+            <div className={`kiosk-answer${typewriterDone ? ' is-in' : ''}`} aria-hidden={!typewriterDone}>
+              <span className="kiosk-waiting-spin auto-step-spin" role="status" aria-label={ONE_MOMENT} />
+            </div>
+          )}
 
           {/* node input — shown when typewriter done */}
           {/* The answer area takes its place under the question straight away (so the question
               doesn't jump), and fades in once the message has finished */}
-          {activeInputNode && !pendingFinal && (currentBotText || typewriterDone) && (
+          {activeInputNode && !autoStep && !pendingFinal && (currentBotText || typewriterDone) && (
             <div className={`kiosk-answer${typewriterDone ? ' is-in' : ''}`} aria-hidden={!typewriterDone}>
               <NodeRenderer
                 node={activeInputNode}

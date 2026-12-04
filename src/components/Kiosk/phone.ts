@@ -32,24 +32,15 @@ export function isPhoneNode(node: SessionNode): boolean {
   return node.messages.some(m => PHONE_WORDS.test(m.text ?? ''))
 }
 
-// "Say ready when your ID card is in hand": the only answer is "ready", so a button replaces the keyboard
+// "Say ready when your ID card is in hand": the only answer is "ready", so the kiosk answers it
+// by itself and the patient never sees that sentence. Checked on the wording, whatever the node type.
 const READY_PROMPT = /\b(say|type|tap|press|tell me|click|select)\s+["“']?(ready|ok(ay)?|continue|next|proceed|start|done)\b/i
+export function isReadyText(text: string): boolean {
+  return READY_PROMPT.test(text)
+}
 export function isReadyPrompt(node: SessionNode): boolean {
-  const t = node.input?.inbound_type?.toLowerCase()
-  if (t && t !== 'text') return false
-  return node.messages.some(m => READY_PROMPT.test(m.text ?? ''))
+  return node.messages.some(m => isReadyText(m.text ?? ''))
 }
-export function mentionsIdCard(node: SessionNode): boolean {
-  return node.messages.some(m => /\bID\b|\bcard\b/i.test(m.text ?? ''))
-}
-
-// The ready screen and the ID scan are one step for the patient: the ready screen says what to
-// have in hand, and after "Ready" the camera opens straight away (no second "Scan ID Card" screen).
-export const READY_ID_TEXT = 'We need some details. Say ready when your ID card is ready.'
-export const ACCEPTED_IDS = ['Aadhaar', 'Passport', "Driver's License"]
-let idReadyTapped = false
-export function markIdReady(on: boolean) { idReadyTapped = on }
-export function isIdReady() { return idReadyTapped }
 
 // Country codes the patient can pick next to the number
 export type Country = { id: string; name: string; dial: string }
