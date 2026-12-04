@@ -722,7 +722,8 @@ useEffect(() => {
           {/* node input — shown when typewriter done */}
           {/* The answer area takes its place under the question straight away (so the question
               doesn't jump), and fades in once the message has finished */}
-          {activeInputNode && !pendingFinal && (currentBotText || typewriterDone) && (
+          {activeInputNode && !pendingFinal && (currentBotText || typewriterDone) &&
+           (activeInputNode.type === 'question_capture' || (activeInputNode.messages?.length ?? 0) > 0) && (
             <div className={`kiosk-answer${typewriterDone ? ' is-in' : ''}`} aria-hidden={!typewriterDone}>
               <NodeRenderer
                 node={activeInputNode}
