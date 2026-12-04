@@ -395,19 +395,20 @@
   line-height: 1.35;
   color: var(--k-text);
   letter-spacing: -0.01em;
+  white-space: pre-wrap;
 }
 
-/* Sentence by sentence: each one fades up after the one before */
-.tw-sentence {
+/* Word-by-word typewriter: each word pops in with a quick fade-up */
+.tw-word {
   display: inline-block;
   opacity: 0;
 }
-.tw-sentence.is-in {
+.tw-word.is-in {
   opacity: 1;
-  animation: sentence-in 700ms cubic-bezier(.22,.61,.36,1) both;
+  animation: word-in 280ms cubic-bezier(.22,.61,.36,1) both;
 }
-@keyframes sentence-in {
-  from { opacity: 0; transform: translateY(0.45em); filter: blur(2px); }
+@keyframes word-in {
+  from { opacity: 0; transform: translateY(0.35em); }
 }
 
 /* ── Capture consent: seamless kiosk button — no panel, no separator ─────── */
@@ -619,6 +620,19 @@
 /* Last odd card: full width */
 .k-opt-card.k-opt-full {
   grid-column: 1 / -1;
+}
+
+/* Single-option: centered, taller card — no grid needed */
+.k-single-opt-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0 clamp(16px, 12vw, 140px);
+}
+.k-single-opt-wrap .k-opt-card {
+  width: 100%;
+  min-height: clamp(110px, 16vh, 160px);
+  justify-content: center;
+  gap: clamp(20px, 3vw, 36px);
 }
 
 .k-opt-num {
