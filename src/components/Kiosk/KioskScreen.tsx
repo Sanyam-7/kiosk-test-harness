@@ -6,14 +6,28 @@ const _elCache = new Map<string, Blob>()
 // Module-level ref so resetToWelcome can kill audio immediately (before React cleanup)
 let _activeAudio: HTMLAudioElement | null = null
 
+async function signRequest(text: string): Promise<{ ts: string; sig: string } | null> {
+  const secret = import.meta.env.VITE_HMAC_SECRET as string | undefined
+  if (!secret) return null
+  const ts = String(Date.now())
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  )
+  const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}:${text}`))
+  const sig = btoa(String.fromCharCode(...new Uint8Array(sigBuf)))
+  return { ts, sig }
+}
+
 async function fetchTTS(text: string, signal: AbortSignal): Promise<Blob | null> {
   if (!text.trim()) return null
   if (_elCache.has(text)) return _elCache.get(text)!
   try {
+    const auth = await signRequest(text)
     const res = await fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(auth ?? {}) }),
       signal,
     })
     if (!res.ok) return null
