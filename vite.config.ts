@@ -27,6 +27,10 @@ export default defineConfig(({ mode }) => {
         configureServer(server) {
           server.middlewares.use('/api/tts', (req: IncomingMessage, res: ServerResponse, next: () => void) => {
             if (req.method !== 'POST') { next(); return }
+            const ttsSecret = env.TTS_SECRET
+            if (ttsSecret && (req.headers as Record<string, string | string[] | undefined>)['x-tts-secret'] !== ttsSecret) {
+              res.writeHead(401); res.end(); return
+            }
             const apiKey = env.ELEVENLABS_API_KEY
             const voiceId = env.ELEVENLABS_VOICE_ID
             const model = env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5'

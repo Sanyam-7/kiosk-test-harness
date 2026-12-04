@@ -10,9 +10,12 @@ async function fetchTTS(text: string, signal: AbortSignal): Promise<Blob | null>
   if (!text.trim()) return null
   if (_elCache.has(text)) return _elCache.get(text)!
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    const ttsSecret = import.meta.env.VITE_TTS_SECRET as string | undefined
+    if (ttsSecret) headers['x-tts-secret'] = ttsSecret
     const res = await fetch('/api/tts', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ text }),
       signal,
     })

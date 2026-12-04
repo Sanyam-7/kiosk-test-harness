@@ -1,9 +1,15 @@
 // Vercel Edge Function — proxies text to ElevenLabs TTS stream.
 // API key lives only in server env (ELEVENLABS_API_KEY), never sent to the browser.
+// Caller must supply the shared secret in x-tts-secret (set TTS_SECRET in Vercel env vars).
 export const config = { runtime: 'edge' }
 
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 })
+
+  const secret = process.env.TTS_SECRET
+  if (secret && req.headers.get('x-tts-secret') !== secret) {
+    return new Response('Unauthorized', { status: 401 })
+  }
 
   let text: string
   try {
