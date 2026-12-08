@@ -1,12 +1,8 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import type { SessionNode, SessionEnvelope } from '../../types'
-import * as api from '../../api'
-import { storage } from '../../storage'
-import { ENV_CONFIGS, getActiveEnv } from '../../config'
 import { isPhoneNode, isNumericNode, formatPhone, PHONE_MAX_DIGITS, COUNTRIES, defaultCountry, type Country } from './phone'
 import { OptionIcon } from './optionIcons'
 
-import { QRCode, QRErrorCorrectLevel } from '../../vendor/qrcode.js'
 // Types only here: the face-detection library itself is loaded when a camera screen first needs it
 import type { FaceDetector as MPFaceDetector, Detection } from '@mediapipe/tasks-vision'
 
@@ -630,92 +626,53 @@ function OptionsInput({ node, onAnswer, disabled }: Props) {
 }
 
 // ── question_capture / file upload ───────────────────────────────────────────
-// ── question_capture (file): upload from the person's phone ─────────────────
-// A kiosk has no files on it, so the person scans a QR code and uploads from their phone.
-//
-// NEEDS CONVERSIVE: a mobile page at this address that lets the person pick a photo/file
-// and sends it to this session (the same upload the kiosk used to do). Change the
-// address here once their page exists. The kiosk notices the upload by checking the
-// session every few seconds, and then moves on by itself.
-export const phoneUploadUrl = (sessionId: string) =>
-  `${ENV_CONFIGS[getActiveEnv()].appBase}/kiosk-upload/${encodeURIComponent(sessionId)}`
 
-// What is sent when the person taps "I don't have it".
-// NEEDS CONVERSIVE: the file step must accept this text as a "skip".
-export const SKIP_FILE_TEXT = "I don't have it"
+const DEFAULT_MAX_MB = 10
 
-const UPLOAD_POLL_MS = 3000
+function FileInput({ node, onAnswer, disabled }: Props) {
+  const [sizeError, setSizeError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const maxMb = node.input?.max_file_size_mb ?? DEFAULT_MAX_MB
+  const accept = node.input?.accepted_types?.join(',') ?? undefined
 
-function QrCode({ text, size = 220 }: { text: string; size?: number }) {
-  const q = new QRCode(-1, QRErrorCorrectLevel.M)
-  q.addData(text)
-  q.make()
-  const n = q.getModuleCount()
-  const quiet = 3
-  let d = ''
-  for (let r = 0; r < n; r++)
-    for (let c = 0; c < n; c++)
-      if (q.isDark(r, c)) d += `M${c + quiet} ${r + quiet}h1v1h-1z`
-  return (
-    <svg className="qr-svg" width={size} height={size} viewBox={`0 0 ${n + quiet * 2} ${n + quiet * 2}`}
-      shapeRendering="crispEdges" role="img" aria-label="QR code to upload from your phone">
-      <rect width="100%" height="100%" fill="#FFFFFF" />
-      <path d={d} fill="#0D1D3A" />
-    </svg>
-  )
-}
-
-function FileInput({ node, onAnswer, disabled, onAdvance }: Props) {
-  const sess = storage.getSession()
-  const url = sess ? phoneUploadUrl(sess.session_id) : ''
-
-  // Check the session every few seconds; when it has moved past this step, the phone upload is done
   useEffect(() => {
-    if (!sess || !onAdvance) return
-    let stopped = false
-    const t = setInterval(async () => {
-      try {
-        const env = await api.getSession(sess.session_id, sess.api_key)
-        if (stopped) return
-        const nextInput = env.nodes.slice().reverse()
-          .find(n => ['question_text', 'question_options', 'question_capture'].includes(n.type))
-        if (env.is_final || env.session_status === 'ended' || (nextInput && nextInput.node_id !== node.node_id)) {
-          stopped = true
-          clearInterval(t)
-          onAdvance(env)
-        }
-      } catch { /* keep waiting; a failed check is retried next time */ }
-    }, UPLOAD_POLL_MS)
-    return () => { stopped = true; clearInterval(t) }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.node_id])
+    if (!sizeError) return
+    const t = setTimeout(() => setSizeError(null), 4000)
+    return () => clearTimeout(t)
+  }, [sizeError])
+
+  const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > maxMb * 1024 * 1024) {
+      setSizeError(`File too large — maximum is ${maxMb} MB`)
+      return
+    }
+    onAnswer({ type: 'file', file, previewUrl: URL.createObjectURL(file) })
+  }
 
   return (
     <div className="kiosk-input-bar">
       {node.error && <p className="k-node-error">{node.error.message}</p>}
-      <div className="phone-upload">
-        <div className="phone-upload-qr">{url && <QrCode text={url} />}</div>
-        <div className="phone-upload-text">
-          <p className="phone-upload-title">Upload it from your phone</p>
-          <ol className="phone-upload-steps">
-            <li>Open the camera on your phone</li>
-            <li>Point it at this code and tap the link</li>
-            <li>Choose the photo or file</li>
-          </ol>
-          <p className="phone-upload-status" role="status" aria-live="polite">
-            <span className="phone-upload-spin" aria-hidden="true" />
-            Waiting for your file
-          </p>
-        </div>
-      </div>
-      <div className="phone-upload-actions">
+      {sizeError && <div className="file-upload-toast" role="alert">{sizeError}</div>}
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        className="file-upload-input"
+        onChange={onChange}
+        disabled={disabled}
+        aria-label="Choose a file to upload"
+      />
+      <div className="file-upload-actions">
         <button
           type="button"
-          className="k-skip-btn"
-          onClick={() => onAnswer({ type: 'text', value: SKIP_FILE_TEXT })}
+          className="k-primary-btn"
+          onClick={() => inputRef.current?.click()}
           disabled={disabled}
         >
-          I don't have it
+          Choose file
         </button>
       </div>
     </div>
@@ -1310,7 +1267,7 @@ export default function NodeRenderer({ node, onAnswer, disabled, onAdvance, show
     case 'question_capture': {
       const ct = node.input?.capture_type
       if (!ct || ct === 'file') {
-        return <FileInput node={node} onAnswer={onAnswer} disabled={disabled} onAdvance={onAdvance} />
+        return <FileInput node={node} onAnswer={onAnswer} disabled={disabled} />
       }
       return <CaptureInput node={node} onAnswer={onAnswer} disabled={disabled} shown={shown} />
     }
