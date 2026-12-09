@@ -1248,7 +1248,7 @@ function OtpInput({ node, onAnswer, disabled }: Props) {
 }
 
 // ── main renderer ────────────────────────────────────────────────────────────
-export default function NodeRenderer({ node, onAnswer, disabled, onAdvance, shown }: Props) {
+export default function NodeRenderer({ node, onAnswer, disabled, shown }: Props) {
   switch (node.type) {
     case 'question_text': {
       const { inbound_type, options } = node.input ?? {}
